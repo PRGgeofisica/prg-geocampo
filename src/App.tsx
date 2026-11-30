@@ -1,0 +1,348 @@
+import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
+import { FolderKanban, Crosshair, Map as MapIcon, Sliders, Share2, Satellite, BookOpen } from 'lucide-react';
+import { APP_VERSION, GeoProject, GnssSnapshot } from './types';
+import { buildProjectKey } from './lib/geodesy';
+import { deleteProject, listProjects, saveProject } from './lib/storage';
+import { getGnssSnapshot, startNativeGnss } from './lib/gnss';
+import { ProjectSetup } from './components/ProjectSetup';
+import { FieldCapture } from './components/FieldCapture';
+import { MapPreview } from './components/MapPreview';
+import { GeometryPanel } from './components/GeometryPanel';
+import { ExportPanel } from './components/ExportPanel';
+import { SatelliteModal } from './components/SatelliteModal';
+import { HelpManualModal } from './components/HelpManualModal';
+
+type TabId = 'project' | 'capture' | 'map' | 'geometry' | 'export';
+
+function createBlankProject(): GeoProject {
+  const today = new Date().toISOString().slice(0, 10);
+  const shortName = 'Nuevo_Proyecto';
+  const areaCode = 'EG';
+  const now = new Date().toISOString();
+  return {
+    id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    appVersion: APP_VERSION,
+    date: today,
+    areaCode,
+    shortName,
+    projectKey: buildProjectKey(today, areaCode, shortName),
+    gpsResponsible: '',
+    equipmentOperator: '',
+    equipmentType: 'AIDU ADMT 500AX-16D (TEMFN)',
+    deviceLabel: Capacitor.isNativePlatform() ? 'Android Campo' : 'Móvil / Web',
+    createdAt: now,
+    updatedAt: now,
+    lines: [],
+    sevs: [],
+    observations: [],
+    referenceLayers: [],
+  };
+}
+
+export default function App() {
+  const [projects, setProjects] = useState<GeoProject[]>(() => {
+    try {
+      const cached = localStorage.getItem('prg_geocampo_projects_fallback');
+      if (cached) {
+        const parsed = JSON.parse(cached) as GeoProject[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [createBlankProject()];
+  });
+  const [activeId, setActiveId] = useState<string | null>(() => projects[0]?.id || null);
+  const [activeLineId, setActiveLineId] = useState<string | null>(null);
+  const [tab, setTab] = useState<TabId>('capture');
+  const [satModalOpen, setSatModalOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+
+  const [livePos, setLivePos] = useState<{ lat: number; lon: number; accuracy: number } | null>(null);
+  const [gnss, setGnss] = useState<GnssSnapshot>({
+    usedCount: 0,
+    visibleCount: 0,
+    hdop: null,
+    constellationSummary: 'Iniciando GNSS...',
+    satellites: [],
+    source: Capacitor.isNativePlatform() ? 'android-native' : 'web-fallback',
+  });
+
+  // Load saved projects from IndexedDB on boot (non-blocking)
+  useEffect(() => {
+    listProjects()
+      .then((list) => {
+        if (list.length > 0) {
+          setProjects(list);
+          setActiveId((prev) => (prev && list.some((p) => p.id === prev) ? prev : list[0].id));
+        } else if (projects[0]) {
+          saveProject(projects[0]).catch(() => {});
+        }
+      })
+      .catch(() => {
+        // Keep in-memory / localStorage project
+      });
+  }, []);
+
+  // Start GNSS telemetry and live GPS watch
+  useEffect(() => {
+    startNativeGnss();
+
+    const satTimer = setInterval(() => {
+      getGnssSnapshot().then(setGnss).catch(() => {});
+    }, 2500);
+    getGnssSnapshot().then(setGnss).catch(() => {});
+
+    let nativeWatchId: string | null = null;
+    let webWatchId: number | null = null;
+
+    if (Capacitor.isNativePlatform()) {
+      Geolocation.watchPosition({ enableHighAccuracy: true, timeout: 15000, maximumAge: 1000 }, (pos) => {
+        if (pos) {
+          setLivePos({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: pos.coords.accuracy ?? 10,
+          });
+        }
+      })
+        .then((id) => {
+          nativeWatchId = id;
+        })
+        .catch(() => {});
+    } else if (navigator.geolocation) {
+      webWatchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          setLivePos({
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracy: pos.coords.accuracy ?? 10,
+          });
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 2000 }
+      );
+    }
+
+    return () => {
+      clearInterval(satTimer);
+      if (nativeWatchId) Geolocation.clearWatch({ id: nativeWatchId }).catch(() => {});
+      if (webWatchId !== null) navigator.geolocation.clearWatch(webWatchId);
+    };
+  }, []);
+
+  const activeProject = projects.find((p) => p.id === activeId) || projects[0] || null;
+
+  const persistFallback = (list: GeoProject[]) => {
+    try {
+      // Save lightweight copy without heavy base64 photos so localStorage never hits quota
+      const lite = list.map((p) => ({
+        ...p,
+        lines: p.lines.map((l) => ({ ...l, photos: [] })),
+        sevs: p.sevs.map((s) => ({ ...s, photos: [] })),
+        observations: p.observations.map((o) => ({ ...o, photos: [] })),
+      }));
+      localStorage.setItem('prg_geocampo_projects_fallback', JSON.stringify(lite));
+    } catch {
+      // ignore quota errors; IndexedDB holds full data + photos
+    }
+  };
+
+  const handleUpdateProject = (updated: GeoProject) => {
+    setProjects((prev) => {
+      const next = prev.map((p) => (p.id === updated.id ? updated : p));
+      persistFallback(next);
+      return next;
+    });
+    saveProject(updated).catch(() => {});
+  };
+
+  const handleCreateProject = () => {
+    const fresh = createBlankProject();
+    setProjects((prev) => {
+      const next = [fresh, ...prev];
+      persistFallback(next);
+      return next;
+    });
+    setActiveId(fresh.id);
+    setActiveLineId(null);
+    saveProject(fresh).catch(() => {});
+  };
+
+  const handleDeleteProject = (id: string) => {
+    const remaining = projects.filter((p) => p.id !== id);
+    setProjects(remaining);
+    persistFallback(remaining);
+    deleteProject(id).catch(() => {});
+    if (activeId === id) {
+      setActiveId(remaining[0]?.id || null);
+      setActiveLineId(null);
+    }
+  };
+
+  const handleImportProject = (imported: GeoProject) => {
+    const exists = projects.some((p) => p.id === imported.id);
+    const next = exists
+      ? projects.map((p) => (p.id === imported.id ? imported : p))
+      : [imported, ...projects];
+    setProjects(next);
+    persistFallback(next);
+    setActiveId(imported.id);
+    setActiveLineId(null);
+    saveProject(imported).catch(() => {});
+  };
+
+  if (!activeProject) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F6F4EF] text-sm font-bold text-[#4D7F34]">
+        Cargando P&amp;RG GeoCampo...
+      </div>
+    );
+  }
+
+  const navItems: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'project', label: 'Proyecto', icon: FolderKanban },
+    { id: 'capture', label: 'Captura', icon: Crosshair },
+    { id: 'map', label: 'Mapa', icon: MapIcon },
+    { id: 'geometry', label: 'Ajuste', icon: Sliders },
+    { id: 'export', label: 'Exportar', icon: Share2 },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F6F4EF]">
+      {/* Official P&RG Top Header */}
+      <header className="sticky top-0 z-[600] bg-white border-b border-[#C7A07C]/50 shadow-xs safe-top">
+        <div className="max-w-3xl mx-auto px-3 pt-2 pb-1.5 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src="./logo-prg.png"
+                alt="P&RG Peligros y Riesgos Geológicos"
+                className="h-7 w-auto object-contain shrink-0"
+              />
+              <div className="flex flex-col items-start border-l border-stone-200 pl-2 leading-none gap-0.5">
+                <span className="text-xs font-extrabold text-[#2B2D2A] tracking-tight">GeoCampo</span>
+                <span className="text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded bg-[#4D7F34] text-white">
+                  {APP_VERSION}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setManualOpen(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f7f1ea] border border-[#C7A07C]/60 text-[#914824] text-[11px] font-bold active:scale-95"
+                title="Manual de Uso en Campo"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Manual</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSatModalOpen(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#f7f1ea] border border-[#C7A07C]/60 text-[#4D7F34] text-[11px] font-bold active:scale-95"
+                title="Monitor Satelital GNSS"
+              >
+                <Satellite className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono">
+                  {livePos ? `±${livePos.accuracy.toFixed(0)}m` : 'GPS'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] font-mono text-[#575756] bg-[#F6F4EF] rounded-md px-2 py-0.5">
+            <span className="truncate font-semibold text-[#2B2D2A]">{activeProject.projectKey}</span>
+            <span className="shrink-0 ml-2 text-[#4D7F34] font-bold">
+              {activeProject.lines.length}T · {activeProject.sevs.length}S · {activeProject.observations.length}O
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Active Screen */}
+      <main className="flex-1 overflow-y-auto">
+        {tab === 'project' && (
+          <ProjectSetup
+            projects={projects}
+            activeProject={activeProject}
+            onSelectProject={(p) => {
+              setActiveId(p.id);
+              setActiveLineId(null);
+            }}
+            onUpdateProject={handleUpdateProject}
+            onCreateProject={handleCreateProject}
+            onDeleteProject={handleDeleteProject}
+            onImportProject={handleImportProject}
+          />
+        )}
+
+        {tab === 'capture' && (
+          <FieldCapture
+            project={activeProject}
+            activeLineId={activeLineId}
+            onSelectLine={setActiveLineId}
+            onUpdateProject={handleUpdateProject}
+            gnss={gnss}
+            liveAccuracy={livePos?.accuracy ?? null}
+            onOpenSatModal={() => setSatModalOpen(true)}
+          />
+        )}
+
+        {tab === 'map' && (
+          <MapPreview project={activeProject} livePos={livePos} onUpdateProject={handleUpdateProject} />
+        )}
+
+        {tab === 'geometry' && (
+          <GeometryPanel
+            project={activeProject}
+            activeLineId={activeLineId}
+            onSelectLine={setActiveLineId}
+            onUpdateProject={handleUpdateProject}
+          />
+        )}
+
+        {tab === 'export' && <ExportPanel project={activeProject} />}
+      </main>
+
+      {/* Bottom Ergonomic Navigation Bar */}
+      <nav className="fixed bottom-0 inset-x-0 z-[600] bg-white border-t border-[#C7A07C]/50 shadow-lg safe-bottom">
+        <div className="max-w-3xl mx-auto grid grid-cols-5">
+          {navItems.map((it) => {
+            const Icon = it.icon;
+            const active = tab === it.id;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => setTab(it.id)}
+                className={`py-2 flex flex-col items-center justify-center gap-0.5 transition ${
+                  active ? 'text-[#4D7F34] font-extrabold' : 'text-[#575756] font-medium'
+                }`}
+              >
+                <div className={`px-3 py-1 rounded-full ${active ? 'bg-[#4D7F34]/12' : ''}`}>
+                  <Icon className="w-5 h-5" />
+                </div>
+                <span className="text-[10px] leading-none">{it.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Satellite Monitor & Guide Modal */}
+      <SatelliteModal
+        open={satModalOpen}
+        onClose={() => setSatModalOpen(false)}
+        gnss={gnss}
+        liveAccuracy={livePos?.accuracy ?? null}
+      />
+
+      {/* Lightweight Integrated Field User Manual */}
+      <HelpManualModal open={manualOpen} onClose={() => setManualOpen(false)} />
+    </div>
+  );
+}
