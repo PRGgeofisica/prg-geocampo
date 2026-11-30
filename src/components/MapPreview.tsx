@@ -402,12 +402,13 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject 
 
   const getCurrentDownloadEstimate = () => {
     const map = mapRef.current;
-    if (!map) return { count: 0, mb: 0, bounds: null };
+    if (!map) return { count: 0, mb: 0, bounds: null, minZ: 13, maxZ: 13 };
     const b = map.getBounds();
     const box = { north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() };
-    const minZ = Math.max(13, Math.min(dlMaxZoom, Math.floor(map.getZoom()) - 1));
-    const tiles = enumerateTiles(box, minZ, dlMaxZoom);
-    return { count: tiles.length, mb: estimateDownloadMB(tiles.length, provider), bounds: box, minZ };
+    const maxZ = Math.min(dlMaxZoom, MAP_PROVIDERS[provider].maxZoom);
+    const minZ = Math.min(maxZ, Math.max(11, Math.min(maxZ, Math.floor(map.getZoom()) - 1)));
+    const tiles = enumerateTiles(box, minZ, maxZ);
+    return { count: tiles.length, mb: estimateDownloadMB(tiles.length, provider), bounds: box, minZ, maxZ };
   };
 
   const handleStartDownload = async () => {
@@ -425,8 +426,8 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject 
       const res = await downloadTilesForBounds(
         provider,
         est.bounds,
-        est.minZ!,
-        dlMaxZoom,
+        est.minZ,
+        est.maxZ,
         (done, total) => setDlProgress({ done, total }),
         ctrl.signal
       );
@@ -436,14 +437,14 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject 
         ...project,
         offlineTileBounds: {
           ...est.bounds,
-          minZoom: est.minZ!,
-          maxZoom: dlMaxZoom,
+          minZoom: est.minZ,
+          maxZoom: est.maxZ,
           provider,
           tileCount: res.saved,
           sizeMB: Math.round((res.bytes / (1024 * 1024)) * 10) / 10,
         },
       });
-      setMapNotice(`✓ Mapa guardado (${res.saved} mosaicos, ${(res.bytes / (1024 * 1024)).toFixed(1)} MB). Cambia a "Guardado" en campo.`);
+      setMapNotice(`✓ ${MAP_PROVIDERS[provider].shortLabel} guardado (${res.saved} mosaicos, ${(res.bytes / (1024 * 1024)).toFixed(1)} MB). Cambia a "Guardado" en campo.`);
     } finally {
       setDlProgress(null);
       abortRef.current = null;
@@ -454,85 +455,107 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject 
   void tileUrlFor;
 
   return (
-    <div className="relative w-full h-[calc(100vh-116px)] flex flex-col">
+    <div className="relative w-full h-[calc(100vh-132px)] flex flex-col">
       {/* Top Floating Controls */}
-      <div className="bg-white/95 backdrop-blur border-b border-[#C7A07C]/40 px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5 z-[400]">
-        {/* 3 Basemap Modes */}
-        <div className="flex bg-[#f7f1ea] p-0.5 rounded-xl border border-[#C7A07C]/50 text-[11px] font-bold">
-          <button
-            type="button"
-            onClick={() => setBasemapMode('cached')}
-            className={`px-2 py-1 rounded-lg flex items-center gap-1 ${
-              basemapMode === 'cached' ? 'bg-[#4D7F34] text-white' : 'text-[#575756]'
-            }`}
-          >
-            <HardDrive className="w-3 h-3" /> Guardado
-          </button>
-          <button
-            type="button"
-            onClick={() => setBasemapMode('blank')}
-            className={`px-2 py-1 rounded-lg flex items-center gap-1 ${
-              basemapMode === 'blank' ? 'bg-[#4D7F34] text-white' : 'text-[#575756]'
-            }`}
-          >
-            <Grid className="w-3 h-3" /> Blanco
-          </button>
-          <button
-            type="button"
-            onClick={() => setBasemapMode('online')}
-            className={`px-2 py-1 rounded-lg flex items-center gap-1 ${
-              basemapMode === 'online' ? 'bg-[#4D7F34] text-white' : 'text-[#575756]'
-            }`}
-          >
-            <Globe className="w-3 h-3" /> En línea
-          </button>
+      <div className="bg-white/95 backdrop-blur border-b border-[#C7A07C]/40 px-2.5 py-1.5 space-y-1.5 z-[400]">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          {/* 3 Basemap Modes */}
+          <div className="flex bg-[#f7f1ea] p-0.5 rounded-xl border border-[#C7A07C]/50 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setBasemapMode('cached')}
+              className={`px-2 py-1 rounded-lg flex items-center gap-1 ${
+                basemapMode === 'cached' ? 'bg-[#4D7F34] text-white' : 'text-[#575756]'
+              }`}
+            >
+              <HardDrive className="w-3 h-3" /> Guardado
+            </button>
+            <button
+              type="button"
+              onClick={() => setBasemapMode('blank')}
+              className={`px-2 py-1 rounded-lg flex items-center gap-1 ${
+                basemapMode === 'blank' ? 'bg-[#4D7F34] text-white' : 'text-[#575756]'
+              }`}
+            >
+              <Grid className="w-3 h-3" /> Blanco
+            </button>
+            <button
+              type="button"
+              onClick={() => setBasemapMode('online')}
+              className={`px-2 py-1 rounded-lg flex items-center gap-1 ${
+                basemapMode === 'online' ? 'bg-[#4D7F34] text-white' : 'text-[#575756]'
+              }`}
+            >
+              <Globe className="w-3 h-3" /> En línea
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowRaw((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1 ${
+                showRaw ? 'bg-[#914824] text-white border-[#914824]' : 'bg-white text-[#575756] border-stone-300'
+              }`}
+            >
+              {showRaw ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />} Brutos
+            </button>
+            <button
+              type="button"
+              onClick={() => setForceSensorLabels((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${
+                forceSensorLabels || currentZoom >= 18
+                  ? 'bg-[#4D7F34] text-white border-[#4D7F34]'
+                  : 'bg-white text-[#575756] border-stone-300'
+              }`}
+              title="Al acercar el zoom (≥18) se despliegan automáticamente E-n / P-n"
+            >
+              E-n/P-n
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDownloadDrawer((v) => !v);
+                setShowLayersDrawer(false);
+              }}
+              className="p-1.5 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#4D7F34]"
+              title="Descargar mapa de esta zona"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowLayersDrawer((v) => !v);
+                setShowDownloadDrawer(false);
+              }}
+              className="p-1.5 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#914824]"
+              title="Capas de referencia (KML/GeoJSON/GPX)"
+            >
+              <Layers className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setShowRaw((v) => !v)}
-            className={`px-2 py-1 rounded-lg text-[11px] font-bold border flex items-center gap-1 ${
-              showRaw ? 'bg-[#914824] text-white border-[#914824]' : 'bg-white text-[#575756] border-stone-300'
-            }`}
-          >
-            {showRaw ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />} Brutos
-          </button>
-          <button
-            type="button"
-            onClick={() => setForceSensorLabels((v) => !v)}
-            className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${
-              forceSensorLabels || currentZoom >= 18
-                ? 'bg-[#4D7F34] text-white border-[#4D7F34]'
-                : 'bg-white text-[#575756] border-stone-300'
-            }`}
-            title="Al acercar el zoom (≥18) se despliegan automáticamente E-n / P-n"
-          >
-            E-n/P-n
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowDownloadDrawer((v) => !v);
-              setShowLayersDrawer(false);
-            }}
-            className="p-1.5 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#4D7F34]"
-            title="Descargar mapa de esta zona"
-          >
-            <Download className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowLayersDrawer((v) => !v);
-              setShowDownloadDrawer(false);
-            }}
-            className="p-1.5 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#914824]"
-            title="Capas de referencia (KML/GeoJSON/GPX)"
-          >
-            <Layers className="w-4 h-4" />
-          </button>
-        </div>
+        {/* 1-tap Basemap Style Switcher: Satélite | Curvas | Relieve | Calles */}
+        {basemapMode !== 'blank' && (
+          <div className="grid grid-cols-4 gap-1">
+            {(Object.keys(MAP_PROVIDERS) as MapProvider[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setProvider(p)}
+                className={`py-1 px-1.5 rounded-lg text-[11px] font-bold border transition truncate ${
+                  provider === p
+                    ? 'bg-[#914824] text-white border-[#914824] shadow-xs'
+                    : 'bg-[#F6F4EF] text-[#575756] border-stone-200'
+                }`}
+              >
+                {MAP_PROVIDERS[p].shortLabel}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Notice banner */}

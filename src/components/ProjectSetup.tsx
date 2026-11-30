@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { FolderPlus, FolderOpen, GitMerge, Trash2, Check, Upload, Layers, Calendar } from 'lucide-react';
-import { AREAS_PRG, EQUIPMENT_LIST, GeoProject } from '../types';
+import { APP_VERSION, AREAS_PRG, EQUIPMENT_LIST, GeoProject } from '../types';
 import { buildProjectKey } from '../lib/geodesy';
 import { importProjectPackage, mergeProjects } from '../lib/storage';
 
@@ -294,7 +294,7 @@ export const ProjectSetup: React.FC<Props> = ({
           <div className="text-[11px] text-[#575756]">Peligros y Riesgos Geológicos</div>
         </div>
         <span className="font-mono font-extrabold px-2.5 py-1 rounded-lg bg-[#4D7F34] text-white text-xs">
-          {activeProject.appVersion || 'v1.0.0'}
+          {APP_VERSION}
         </span>
       </div>
     </div>

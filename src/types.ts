@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.0.0';
+export const APP_VERSION = 'v1.1.0';
 
 export interface AreaDef {
   code: string;
@@ -286,7 +286,7 @@ export interface GeoProject {
     west: number;
     minZoom: number;
     maxZoom: number;
-    provider: 'esri' | 'osm' | 'opentopo';
+    provider: 'esri' | 'opentopo' | 'relief' | 'osm';
     tileCount: number;
     sizeMB: number;
   };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sliders, ArrowLeftRight, Compass, CheckCircle2 } from 'lucide-react';
+import { Sliders, ArrowLeftRight, Compass, CheckCircle2, Mountain } from 'lucide-react';
 import { CorrectionMode, GeoProject, SurveyLine } from '../types';
 import { recomputeLineCorrection } from '../lib/geometry';
 
@@ -17,6 +17,104 @@ const MODE_OPTIONS: { id: CorrectionMode; label: string; hint: string }[] = [
   { id: 'piecewise_bent', label: 'Por tramos (quiebres)', hint: 'Conserva los ángulos de desviación en los vértices marcados como quiebre.' },
   { id: 'gpr_track', label: 'Perfil continuo GPR', hint: 'Conserva trayectoria real y calibra distancia acumulada al odómetro.' },
 ];
+
+const ElevationProfileCard: React.FC<{ line: SurveyLine }> = ({ line }) => {
+  const pts = line.correctedPoints;
+  if (pts.length < 2) return null;
+
+  const rawByLabel = new Map<string, number>();
+  line.rawPoints.forEach((rp) => rawByLabel.set(rp.label, rp.elevation));
+
+  const corrZs = pts.map((p) => p.elevation);
+  const rawZs = pts
+    .map((p) => {
+      const clean = p.originalLabel.replace(/^Invertido \((.*)\)$/, '$1');
+      const v = rawByLabel.get(clean);
+      return v !== undefined ? { dist: p.cumMeters, z: v } : null;
+    })
+    .filter((x): x is { dist: number; z: number } => x !== null);
+
+  const allZs = [...corrZs, ...rawZs.map((r) => r.z)];
+  const minZ = Math.min(...allZs);
+  const maxZ = Math.max(...allZs);
+  const spanZ = Math.max(2, maxZ - minZ);
+  const padMin = minZ - spanZ * 0.15;
+  const padMax = maxZ + spanZ * 0.15;
+  const totalDist = Math.max(1, pts[pts.length - 1].cumMeters);
+
+  const netDz = pts[pts.length - 1].elevation - pts[0].elevation;
+  const maxRelief = Math.max(...corrZs) - Math.min(...corrZs);
+  const slopePct = (Math.abs(netDz) / totalDist) * 100;
+  const slopeDeg = (Math.atan2(Math.abs(netDz), totalDist) * 180) / Math.PI;
+
+  const W = 340;
+  const H = 118;
+  const padL = 38;
+  const padR = 10;
+  const padT = 12;
+  const padB = 20;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const xOf = (d: number) => padL + (d / totalDist) * plotW;
+  const yOf = (z: number) => padT + (1 - (z - padMin) / (padMax - padMin)) * plotH;
+
+  const polyPts = pts.map((p) => `${xOf(p.cumMeters).toFixed(1)},${yOf(p.elevation).toFixed(1)}`).join(' ');
+  const areaPts = `${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} ${polyPts} ${xOf(totalDist).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+  return (
+    <div className="bg-white rounded-2xl p-3.5 border border-[#C7A07C]/45 shadow-sm space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase text-[#575756] flex items-center gap-1.5">
+          <Mountain className="w-4 h-4 text-[#914824]" /> Perfil de Relieve y Desnivel
+        </h3>
+        <span className="text-[11px] font-mono font-bold text-[#914824]">
+          ΔZ {netDz >= 0 ? '+' : ''}
+          {netDz.toFixed(1)} m · Pend. {slopePct.toFixed(1)}% ({slopeDeg.toFixed(1)}°)
+        </span>
+      </div>
+
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto bg-[#F6F4EF] rounded-xl border border-[#C7A07C]/30">
+        {[0, 0.5, 1].map((frac, idx) => {
+          const y = padT + frac * plotH;
+          const zVal = padMax - frac * (padMax - padMin);
+          return (
+            <g key={idx}>
+              <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#C7A07C" strokeOpacity="0.45" strokeDasharray="2,3" />
+              <text x={padL - 4} y={y + 3} textAnchor="end" fontSize="8" fill="#575756" fontFamily="monospace">
+                {zVal.toFixed(0)}m
+              </text>
+            </g>
+          );
+        })}
+
+        <polygon points={areaPts} fill="#C7A07C" fillOpacity="0.28" />
+        <polyline points={polyPts} fill="none" stroke="#4D7F34" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+
+        {rawZs.map((r, i) => (
+          <circle key={i} cx={xOf(r.dist)} cy={yOf(r.z)} r="2.2" fill="#dc2626" opacity="0.75" />
+        ))}
+
+        <text x={padL} y={H - 5} fontSize="8" fill="#575756" fontFamily="monospace">
+          {pts[0].elementId} (0+00)
+        </text>
+        <text x={W - padR} y={H - 5} textAnchor="end" fontSize="8" fill="#575756" fontFamily="monospace">
+          {pts[pts.length - 1].elementId} ({pts[pts.length - 1].chainage})
+        </text>
+      </svg>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#575756]">
+        <span>
+          Cota mín/máx: <b className="text-[#2B2D2A]">{Math.min(...corrZs).toFixed(1)} – {Math.max(...corrZs).toFixed(1)} m</b> (Desnivel máx: <b>{maxRelief.toFixed(1)} m</b>)
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1"><span className="w-2.5 h-0.5 bg-[#4D7F34] inline-block" /> Perfil</span>
+          <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-600 inline-block" /> Z bruta</span>
+        </span>
+      </div>
+    </div>
+  );
+};
 
 export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelectLine, onUpdateProject }) => {
   const line = project.lines.find((l) => l.id === activeLineId) || project.lines[0] || null;
@@ -76,6 +174,9 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
           <div className="text-[10px] text-[#575756]">{line.correctedPoints.length} elementos</div>
         </div>
       </div>
+
+      {/* Topographic Relief & Slope Profile */}
+      <ElevationProfileCard line={line} />
 
       {/* Correction Parameters */}
       <div className="bg-white rounded-2xl p-4 border border-[#C7A07C]/45 shadow-sm space-y-3">

@@ -2,32 +2,43 @@ import JSZip from 'jszip';
 import { ReferenceLayer } from '../types';
 import { saveTileBlob } from './storage';
 
-export type MapProvider = 'esri' | 'osm' | 'opentopo';
+export type MapProvider = 'esri' | 'opentopo' | 'relief' | 'osm';
 
 export const MAP_PROVIDERS: Record<
   MapProvider,
-  { name: string; subtitle: string; url: string; maxZoom: number; attribution: string }
+  { name: string; shortLabel: string; subtitle: string; url: string; maxZoom: number; attribution: string }
 > = {
   esri: {
     name: 'Satélite (Esri World Imagery)',
+    shortLabel: 'Satélite',
     subtitle: 'Imagen satelital gratuita',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     maxZoom: 18,
     attribution: 'Esri, Maxar, Earthstar Geographics',
   },
+  opentopo: {
+    name: 'Curvas y Relieve (OpenTopoMap)',
+    shortLabel: 'Curvas',
+    subtitle: 'Curvas de nivel con cotas y sombreado SRTM',
+    url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
+    maxZoom: 17,
+    attribution: '© OpenTopoMap, SRTM',
+  },
+  relief: {
+    name: 'Relieve Sombreado (Esri Shaded Relief)',
+    shortLabel: 'Relieve',
+    subtitle: 'Hillshade limpio para desniveles, taludes y barrancas',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
+    maxZoom: 13,
+    attribution: 'Esri World Shaded Relief',
+  },
   osm: {
     name: 'Calles y Caminos (OpenStreetMap)',
+    shortLabel: 'Calles',
     subtitle: 'Brechas, carreteras y localidades',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     maxZoom: 18,
     attribution: '© OpenStreetMap',
-  },
-  opentopo: {
-    name: 'Topográfico (OpenTopoMap)',
-    subtitle: 'Curvas de nivel y relieve',
-    url: 'https://tile.opentopomap.org/{z}/{x}/{y}.png',
-    maxZoom: 17,
-    attribution: '© OpenTopoMap, SRTM',
   },
 };
 
@@ -75,7 +86,7 @@ export function enumerateTiles(
 }
 
 export function estimateDownloadMB(tileCount: number, provider: MapProvider): number {
-  const avgKb = provider === 'esri' ? 28 : 22;
+  const avgKb = provider === 'esri' ? 28 : provider === 'relief' ? 14 : 24;
   return Math.round(((tileCount * avgKb) / 1024) * 10) / 10;
 }
 
@@ -87,7 +98,9 @@ export async function downloadTilesForBounds(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal
 ): Promise<{ saved: number; failed: number; bytes: number }> {
-  const tiles = enumerateTiles(bounds, minZoom, maxZoom);
+  const cappedMax = Math.min(maxZoom, MAP_PROVIDERS[provider].maxZoom);
+  const cappedMin = Math.min(minZoom, cappedMax);
+  const tiles = enumerateTiles(bounds, cappedMin, cappedMax);
   let saved = 0;
   let failed = 0;
   let bytes = 0;

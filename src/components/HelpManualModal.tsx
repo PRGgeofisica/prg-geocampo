@@ -85,12 +85,13 @@ const MANUAL_SECTIONS: Section[] = [
   },
   {
     id: 'mapas',
-    title: '7. Mapas sin conexión y capas de referencia',
+    title: '7. Mapas de relieve, sin conexión y capas',
     tag: 'Mapa',
     bullets: [
-      'Antes de salir a campo (con Wi-Fi): abre la pestaña Mapa, encuadra el predio, toca Descargar, elige Satélite (Esri), Calles (OSM) o Topográfico (OpenTopoMap) y guarda los mosaicos.',
-      'En campo sin internet: cambia el selector superior a «Guardado» para ver tu mapa descargado, o a «Blanco» para trabajar sobre cuadrícula UTM sin consumo de datos.',
-      'Al hacer zoom (Z18+) se despliegan automáticamente las etiquetas individuales E-n (P-n) o G-n.',
+      'Selector rápido de 4 estilos en Mapa: Satélite (Esri), Curvas y Relieve (OpenTopoMap con cotas), Relieve Sombreado (Esri Shaded Relief para barrancas, taludes y desniveles) y Calles (OSM).',
+      'Antes de salir a campo (con Wi-Fi): encuadra el predio, toca Descargar, elige Satélite, Curvas o Relieve y guarda los mosaicos en el teléfono.',
+      'En campo sin internet: cambia el selector superior a «Guardado» para ver tu mapa descargado, o a «Blanco» para trabajar sobre cuadrícula UTM.',
+      'Perfil de desnivel: en la pestaña Ajuste se grafica automáticamente el perfil topográfico del tendido (cotas mín/máx, desnivel ΔZ y pendiente en % y grados).',
       'Capas de gabinete: toca el botón de Capas para cargar polígonos de predio o líneas propuestas en formato .kml, .kmz, .geojson o .gpx.',
     ],
   },
