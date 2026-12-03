@@ -1,10 +1,16 @@
 import * as XLSX from 'xlsx';
 import JSZip from 'jszip';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { APP_VERSION, GeoProject, LineIntersection, SurveyLine } from '../types';
 import { detectLineIntersections } from './geometry';
+
+interface BluetoothSharePlugin {
+  sendFile(options: { fileName: string; base64Data: string; mimeType: string; preferBluetooth: boolean }): Promise<void>;
+}
+
+const BluetoothShare = registerPlugin<BluetoothSharePlugin>('BluetoothShare');
 
 function escapeXml(s: string): string {
   return String(s ?? '')
@@ -32,8 +38,9 @@ export function generateExcelBlob(project: GeoProject): { blob: Blob; filename: 
     [`Fecha: ${project.date} | Área: ${project.areaCode} | GPS: ${project.gpsResponsible} | Operador: ${project.equipmentOperator} | Equipo: ${project.equipmentType}`],
     [],
     [
-      'Proyecto', 'Sección / Perfil', 'Tipo', 'Orientación', 'Núm. Elementos', 'Ptos. Atrib. (TEMFN)',
-      'Apertura (m)', 'Longitud (m)', 'Azimut (°)', 'Latitud Inicio', 'Longitud Inicio', 'UTM E Inicio', 'UTM N Inicio',
+      'Proyecto', 'Sección / Perfil', 'Tipo / Modalidad', 'Orientación', 'Núm. Elementos', 'Ptos. Atrib. (TEMFN)',
+      'Apertura (m)', 'Longitud (m)', 'Azimut (°)', 'Permitividad εr / Vel. (GPR)', 'Corrección Elev. Z',
+      'Latitud Inicio', 'Longitud Inicio', 'UTM E Inicio', 'UTM N Inicio',
       'Latitud Fin', 'Longitud Fin', 'Elev. Prom. (m)', 'Error RMS vs Bruto (m)', 'Terreno / Sustrato', 'Interferencia EM', 'Observaciones',
     ],
   ];
@@ -44,13 +51,29 @@ export function generateExcelBlob(project: GeoProject): { blob: Blob; filename: 
     const first = pts[0];
     const last = pts[pts.length - 1];
     const avgZ = pts.reduce((s, p) => s + p.elevation, 0) / pts.length;
-    const pnCount = line.kind === 'temfn' ? Math.max(0, pts.length - 2) : 0;
+    const isSensor = line.kind === 'temfn' && line.temfnMode === 'sensor';
+    const pnCount = line.kind === 'temfn' ? (isSensor ? pts.length : Math.max(0, pts.length - 2)) : 0;
+    const tipoLabel =
+      line.kind === 'temfn'
+        ? isSensor
+          ? 'TEMFN (Sensor magnético 1:1)'
+          : 'TEMFN (Arreglo electrodos)'
+        : line.kind.toUpperCase();
+    const erVal = line.kind === 'gpr' && line.gprPermittivity ? line.gprPermittivity : null;
+    const gprVel = erVal ? (0.2998 / Math.sqrt(erVal)).toFixed(3) : null;
+    const gprInfo = erVal
+      ? `εr=${erVal} (${line.gprMaterial || 'Personalizado'}) · v=${gprVel} m/ns`
+      : 'NA';
+    const zMode = line.elevationMode || (line.smoothElevation ? 'linear' : 'raw');
+    const zOff = line.elevationOffset || 0;
+    const zInfo = `${zMode}${zOff !== 0 ? ` · ΔZ ${zOff >= 0 ? '+' : ''}${zOff.toFixed(2)} m` : ''}${line.elevationRefNote ? ` (${line.elevationRefNote})` : ''}`;
     const terreno = `${line.surfaceType}${line.surfaceDetails.length ? ' (' + line.surfaceDetails.join(', ') + ')' : ''}${line.wateredElectrodes ? ' · Humedecido' : ''}`;
     const emTxt = line.emInterferenceType === 'Ninguna' ? 'Ninguna' : `${line.emInterferenceType}${line.emInterferenceLocation ? ' en ' + line.emInterferenceLocation : ''}`;
     resumenRows.push([
-      project.projectKey, line.name, line.kind.toUpperCase(), line.orientationCardinal, pts.length,
+      project.projectKey, line.name, tipoLabel, line.orientationCardinal, pts.length,
       pnCount > 0 ? `${pnCount} (P-1..P-${pnCount})` : 'NA',
       line.kind === 'gpr' ? 'Continuo' : line.spacing, last.cumMeters, line.appliedAzimuthLabel,
+      gprInfo, zInfo,
       first.lat, first.lon, first.utmE, first.utmN, last.lat, last.lon,
       Math.round(avgZ * 100) / 100, line.rmsError, terreno, emTxt, line.generalNotes || '',
     ]);
@@ -61,7 +84,7 @@ export function generateExcelBlob(project: GeoProject): { blob: Blob; filename: 
   // 2. Coordenadas_Consolidadas (Corrected)
   const consRows: (string | number)[][] = [
     [`P&RG — ${project.projectKey} | COORDENADAS CORREGIDAS CONSOLIDADAS`],
-    [`Datum WGS84 / UTM · Convención TEMFN: P-n ubicado sobre E-(n+1) · Cadenamiento 0+A`],
+    [`Datum WGS84 / UTM · TEMFN: Arreglo electrodos P-n=E-(n+1) / Sensor magnético P-n=E-n · Cadenamiento 0+A`],
     [],
     [
       'Proyecto', 'Sección', 'Elemento', 'Punto de atribución (P-n)', 'Registro Original', 'Hora',
@@ -86,9 +109,16 @@ export function generateExcelBlob(project: GeoProject): { blob: Blob; filename: 
   // 3. Individual sheet per Tendido / GPR
   project.lines.forEach((line, idx) => {
     const safeName = line.name.replace(/[\\/?*[\]:]/g, '_').slice(0, 28) || `Seccion_${idx + 1}`;
+    const extraMeta =
+      line.kind === 'gpr' && line.gprPermittivity
+        ? ` | Permitividad εr: ${line.gprPermittivity} (${line.gprMaterial || 'N/A'}) · v=${(0.2998 / Math.sqrt(line.gprPermittivity)).toFixed(3)} m/ns`
+        : line.kind === 'temfn'
+          ? ` | Modalidad: ${line.temfnMode === 'sensor' ? 'Sensor magnético (P-n=E-n)' : 'Arreglo electrodos (P-n=E-(n+1))'}`
+          : '';
+    const zOffTxt = line.elevationOffset ? ` | Offset Z: ${line.elevationOffset >= 0 ? '+' : ''}${line.elevationOffset.toFixed(2)} m` : '';
     const sRows: (string | number)[][] = [
       [`P&RG — ${project.projectKey} | ${line.name.toUpperCase()} (${line.orientationCardinal})`],
-      [`Apertura: ${line.spacing} m | Azimut: ${line.appliedAzimuthLabel} | Prof. consola: ${line.consoleDepth || 'NA'} | RMS vs Bruto: ${line.rmsError} m`],
+      [`Apertura: ${line.spacing} m | Azimut: ${line.appliedAzimuthLabel} | Prof. consola: ${line.consoleDepth || 'NA'} | RMS vs Bruto: ${line.rmsError} m${extraMeta}${zOffTxt}`],
       [],
       [
         'Elemento', 'Pto. Atrib. (P-n)', 'Registro Original', 'Hora', 'Latitud (WGS84)', 'Longitud (WGS84)',
@@ -268,7 +298,14 @@ function buildKmlXml(
       if (pts.length === 0) return;
       const coordsStr = pts.map((p) => `${p.lon.toFixed(8)},${p.lat.toFixed(8)},${p.elevation.toFixed(2)}`).join(' ');
       const mid = pts[Math.floor(pts.length / 2)];
-      const lineDesc = `${line.name} | ${line.kind.toUpperCase()} | Elementos: ${pts.length} | Apertura: ${line.spacing} m | Longitud: ${pts[pts.length - 1].cumMeters} m | Azimut: ${line.appliedAzimuthLabel} | Terreno: ${line.surfaceType} (${line.surfaceDetails.join(', ')}) | EM: ${line.emInterferenceType}${imgHtml(line.id)}`;
+      const extraKml =
+        line.kind === 'gpr' && line.gprPermittivity
+          ? ` | Permitividad εr: ${line.gprPermittivity} (${line.gprMaterial || 'Personalizado'}) · v=${(0.2998 / Math.sqrt(line.gprPermittivity)).toFixed(3)} m/ns`
+          : line.kind === 'temfn'
+            ? ` | Modalidad AIDU: ${line.temfnMode === 'sensor' ? 'Sensor magnético (P-n=E-n)' : 'Arreglo electrodos (P-n=E-(n+1))'}`
+            : '';
+      const zKml = line.elevationOffset ? ` | Offset Z: ${line.elevationOffset >= 0 ? '+' : ''}${line.elevationOffset.toFixed(2)} m` : '';
+      const lineDesc = `${line.name} | ${line.kind.toUpperCase()} | Elementos: ${pts.length} | Apertura: ${line.spacing} m | Longitud: ${pts[pts.length - 1].cumMeters} m | Azimut: ${line.appliedAzimuthLabel}${extraKml}${zKml} | Terreno: ${line.surfaceType} (${line.surfaceDetails.join(', ')}) | EM: ${line.emInterferenceType}${imgHtml(line.id)}`;
 
       const pms = pts.map((p) => {
         const lbl = p.attributionId !== '—' ? `${p.elementId} (${p.attributionId})` : p.elementId;
@@ -459,4 +496,29 @@ export async function shareOrDownloadFile(blob: Blob, filename: string, title?: 
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
+}
+
+export async function shareViaBluetooth(blob: Blob, filename: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    try {
+      await BluetoothShare.sendFile({
+        fileName: filename,
+        base64Data: base64,
+        mimeType: 'application/zip',
+        preferBluetooth: true,
+      });
+      return;
+    } catch {
+      // Fall back to standard system share chooser (includes Quick Share / Bluetooth)
+      await shareOrDownloadFile(blob, filename, 'Enviar proyecto por Bluetooth / Quick Share');
+      return;
+    }
+  }
+  await shareOrDownloadFile(blob, filename, 'Enviar proyecto (AirDrop / Compartir)');
 }

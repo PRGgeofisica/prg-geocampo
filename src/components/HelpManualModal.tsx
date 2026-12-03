@@ -55,10 +55,10 @@ const MANUAL_SECTIONS: Section[] = [
     title: '4. Convención TEMFN (AIDU ADMT 500AX-16D)',
     tag: 'TEMFN',
     bullets: [
-      'E-n corresponde a cada electrodo físico clavado en terreno (ej. E-1 a E-16).',
-      'P-n corresponde al punto de atribución que reporta la consola y se ubica físicamente sobre E-(n+1).',
-      'Ejemplos estándar: 10 electrodos → 8 puntos (P-1..P-8); 14 electrodos → 12 puntos (P-1..P-12); 16 electrodos → 14 puntos (P-1..P-14). E-1 y el último electrodo llevan «—».',
-      'Marca la casilla de electrodos humedecidos cuando se riegue el terreno seco para documentar el control de static shift, e indica en qué electrodo (ej. E-5 / P-4) existe interferencia EM.',
+      'Modalidad Arreglo de electrodos: E-n es el electrodo físico (E-1..E-N) y P-n (punto de atribución) se ubica sobre E-(n+1) (10E→8P, 14E→12P, 16E→14P; extremos llevan «—»).',
+      'Modalidad Sensor magnético (sin clavar electrodos, p. ej. concreto/asfalto/roca): cada estación se lee de forma independiente y el punto de atribución coincide 1:1 con la estación (E-n = P-n, N estaciones → N puntos PA).',
+      'Puedes elegir la modalidad al crear el tendido o cambiarla después en la pestaña Ajuste.',
+      'Marca la casilla de electrodos humedecidos cuando se riegue el terreno seco (control de static shift), e indica en qué electrodo (ej. E-5 / P-4) existe interferencia EM.',
     ],
   },
   {
@@ -66,9 +66,9 @@ const MANUAL_SECTIONS: Section[] = [
     title: '5. SEV, Sísmica PASI y Georradar GSSI',
     tag: 'Métodos',
     bullets: [
-      'SEV (DDC-8 / CDX-3): registra centro M-N (promediado 10 s), arreglo (Schlumberger, Wenner, Dipolo-Dipolo), azimut de alas, AB/2 mín/máx, secuencia de empalmes MN, condición de alas, pendiente y consideraciones de corrección. Distancia: NA.',
-      'Sísmica (PASI 24 canales · Geófonos 4.5 Hz): selecciona Sísmica, define separación entre geófonos (ej. 2 o 3 m) y número de canales (24). Los sensores se etiquetan G-1..G-24 con cadenamiento 0+A.',
-      'Georradar (GSSI UtilityScan DF · Dual 300/800 MHz): selecciona GPR para capturar inicio, quiebres/marcas y fin del perfil. En la pestaña Ajuste puedes introducir la longitud del odómetro para calibrar la distancia acumulada.',
+      'SEV (DDC-8 / CDX-3): registra centro M-N (promediado 10 s), arreglo (Schlumberger, Wenner, Dipolo-Dipolo), azimut de alas, AB/2 mín/máx, empalmes MN, condición de alas, pendiente y consideraciones de corrección. Distancia: NA.',
+      'Sísmica (PASI 24 canales · Geófonos 4.5 Hz): selecciona Sísmica, define separación entre geófonos (ej. 2 o 3 m) y canales (24). Los sensores se etiquetan G-1..G-24 con cadenamiento 0+A.',
+      'Georradar (GSSI UtilityScan DF · Dual 300/800 MHz): registra el Coeficiente de Permitividad dieléctrica (εr) según el material (asfalto, concreto seco/húmedo, suelo, roca) y calcula automáticamente la velocidad de onda (m/ns), además de calibrar la distancia con el odómetro.',
     ],
   },
   {
@@ -85,23 +85,22 @@ const MANUAL_SECTIONS: Section[] = [
   },
   {
     id: 'mapas',
-    title: '7. Mapas de relieve, sin conexión y capas',
-    tag: 'Mapa',
+    title: '7. Mapas de relieve, corrección de elevación y capas',
+    tag: 'Mapa / Z',
     bullets: [
       'Selector rápido de 4 estilos en Mapa: Satélite (Esri), Curvas y Relieve (OpenTopoMap con cotas), Relieve Sombreado (Esri Shaded Relief para barrancas, taludes y desniveles) y Calles (OSM).',
       'Antes de salir a campo (con Wi-Fi): encuadra el predio, toca Descargar, elige Satélite, Curvas o Relieve y guarda los mosaicos en el teléfono.',
-      'En campo sin internet: cambia el selector superior a «Guardado» para ver tu mapa descargado, o a «Blanco» para trabajar sobre cuadrícula UTM.',
-      'Perfil de desnivel: en la pestaña Ajuste se grafica automáticamente el perfil topográfico del tendido (cotas mín/máx, desnivel ΔZ y pendiente en % y grados).',
+      'Corrección de Elevación (Z) en Ajuste: elige entre Bruta GPS, Tendencia lineal, Suavizado local (3 pts) o Terreno plano, aplica un offset vertical ΔZ o calibra directo a la cota real de un Banco de Nivel (BN).',
       'Capas de gabinete: toca el botón de Capas para cargar polígonos de predio o líneas propuestas en formato .kml, .kmz, .geojson o .gpx.',
     ],
   },
   {
     id: 'proyectos',
-    title: '8. Continuidad entre teléfonos (.prgproj)',
+    title: '8. Bluetooth y continuidad entre teléfonos (.prgproj)',
     tag: 'Equipo',
     bullets: [
       'El progreso se guarda automáticamente en el teléfono tras cada lectura (si se apaga o cierra la app, al reabrir continúas donde te quedaste).',
-      'Si un teléfono se queda sin batería o trabajan dos brigadas: exporta «Paquete de Proyecto Ligero (.prgproj)» y envíalo al otro teléfono.',
+      'Envío por Bluetooth sin internet: en Proyecto o Exportar toca «Enviar Proyecto por Bluetooth» para transferir el archivo .prgproj.zip directamente al teléfono de otro compañero (o por Quick Share / AirDrop).',
       'En el teléfono receptor entra a Proyecto → «Unir Sesiones» para integrar tendidos, puntos faltantes, SEV y observaciones sin duplicar ni sobrescribir registros existentes.',
     ],
   },

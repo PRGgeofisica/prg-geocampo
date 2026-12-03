@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Sliders, ArrowLeftRight, Compass, CheckCircle2, Mountain } from 'lucide-react';
-import { CorrectionMode, GeoProject, SurveyLine } from '../types';
+import { CorrectionMode, ElevationMode, GeoProject, GPR_PERMITTIVITY_PRESETS, SurveyLine, TemfnMode } from '../types';
 import { recomputeLineCorrection } from '../lib/geometry';
 
 interface Props {
@@ -118,6 +118,8 @@ const ElevationProfileCard: React.FC<{ line: SurveyLine }> = ({ line }) => {
 
 export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelectLine, onUpdateProject }) => {
   const line = project.lines.find((l) => l.id === activeLineId) || project.lines[0] || null;
+  const [calIdx, setCalIdx] = useState<number>(0);
+  const [calTargetZ, setCalTargetZ] = useState<string>('');
 
   if (!line) {
     return (
@@ -133,6 +135,24 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
       ...project,
       lines: project.lines.map((l) => (l.id === recomputed.id ? recomputed : l)),
     });
+  };
+
+  const currentElevMode: ElevationMode = line.elevationMode || (line.smoothElevation ? 'linear' : 'raw');
+
+  const handleCalibrateBenchmark = () => {
+    const target = Number(calTargetZ);
+    if (!Number.isFinite(target) || line.correctedPoints.length === 0) return;
+    const safeIdx = Math.min(Math.max(0, calIdx), line.correctedPoints.length - 1);
+    const currentZ = line.correctedPoints[safeIdx].elevation;
+    const currentOff = line.elevationOffset || 0;
+    const baseWithoutOffset = currentZ - currentOff;
+    const newOffset = Math.round((target - baseWithoutOffset) * 100) / 100;
+    const elemName = line.correctedPoints[safeIdx].elementId;
+    updateLine({
+      elevationOffset: newOffset,
+      elevationRefNote: `Calibrado a ${target.toFixed(2)} m en ${elemName}`,
+    });
+    setCalTargetZ('');
   };
 
   return (
@@ -178,11 +198,35 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
       {/* Topographic Relief & Slope Profile */}
       <ElevationProfileCard line={line} />
 
-      {/* Correction Parameters */}
+      {/* Correction Parameters (X/Y Planimetry + Method Specifics) */}
       <div className="bg-white rounded-2xl p-4 border border-[#C7A07C]/45 shadow-sm space-y-3">
         <h2 className="text-xs font-bold uppercase text-[#575756] flex items-center gap-1.5">
           <Sliders className="w-4 h-4 text-[#4D7F34]" /> Motor de Corrección Geométrica (Plano UTM)
         </h2>
+
+        {/* TEMFN Modality Switcher (Electrodes vs Magnetic Sensor) */}
+        {line.kind === 'temfn' && (
+          <div className="bg-[#f7f1ea] rounded-xl p-2.5 border border-[#C7A07C]/50 space-y-1.5">
+            <div className="text-[11px] font-bold text-[#914824]">Modalidad AIDU (Puntos de Atribución PA)</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['electrodes', 'sensor'] as TemfnMode[]).map((m) => {
+                const active = (line.temfnMode || 'electrodes') === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => updateLine({ temfnMode: m })}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border ${
+                      active ? 'bg-[#4D7F34] text-white border-[#4D7F34]' : 'bg-white text-[#575756] border-stone-300'
+                    }`}
+                  >
+                    {m === 'electrodes' ? 'Arreglo electrodos (P-n=E-(n+1))' : 'Sensor magnético (P-n=E-n)'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div>
           <label className="text-[11px] font-bold text-[#575756] block mb-1">Método de corrección</label>
@@ -226,17 +270,33 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
               </div>
             </>
           ) : (
-            <div>
-              <label className="text-[11px] font-bold text-[#575756]">Longitud odómetro GPR (m)</label>
-              <input
-                type="number"
-                step="0.5"
-                value={line.odometerLength || ''}
-                onChange={(e) => updateLine({ odometerLength: Number(e.target.value) || undefined })}
-                placeholder="Opcional"
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
-              />
-            </div>
+            <>
+              <div>
+                <label className="text-[11px] font-bold text-[#575756]">Odómetro GPR (m)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={line.odometerLength || ''}
+                  onChange={(e) => updateLine({ odometerLength: Number(e.target.value) || undefined })}
+                  placeholder="Opcional"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-[#575756]">Permitividad (εr)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  max="81"
+                  value={line.gprPermittivity ?? 5.5}
+                  onChange={(e) =>
+                    updateLine({ gprPermittivity: Math.max(1, Number(e.target.value) || 1), gprMaterial: 'Personalizado' })
+                  }
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
+                />
+              </div>
+            </>
           )}
 
           <div>
@@ -252,6 +312,34 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
             />
           </div>
         </div>
+
+        {/* GPR Material Quick Selector & Wave Velocity */}
+        {line.kind === 'gpr' && (
+          <div className="bg-[#f7f1ea] rounded-xl p-2.5 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-[#914824]">Material GPR: {line.gprMaterial || 'Concreto seco'}</span>
+              <span className="font-mono font-extrabold text-[#4D7F34]">
+                v = {(0.2998 / Math.sqrt(Math.max(1, line.gprPermittivity || 5.5))).toFixed(3)} m/ns
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {GPR_PERMITTIVITY_PRESETS.slice(0, 8).map((pr) => (
+                <button
+                  key={pr.material}
+                  type="button"
+                  onClick={() => updateLine({ gprPermittivity: pr.er, gprMaterial: pr.material })}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                    line.gprMaterial === pr.material
+                      ? 'bg-[#914824] text-white border-[#914824]'
+                      : 'bg-white text-[#575756] border-stone-300'
+                  }`}
+                >
+                  {pr.material} ({pr.er})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2 pt-1">
           <button
@@ -273,17 +361,105 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
             />
             Ponderar por satélites / HDOP
           </label>
-
-          <label className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F6F4EF] border border-stone-300 text-xs font-semibold cursor-pointer">
-            <input
-              type="checkbox"
-              checked={line.smoothElevation}
-              onChange={(e) => updateLine({ smoothElevation: e.target.checked })}
-              className="accent-[#4D7F34]"
-            />
-            Suavizar perfil Z
-          </label>
         </div>
+      </div>
+
+      {/* Elevation Correction Card (Z Profile + Benchmark Calibration) */}
+      <div className="bg-white rounded-2xl p-4 border border-[#C7A07C]/45 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-bold uppercase text-[#575756] flex items-center gap-1.5">
+            <Mountain className="w-4 h-4 text-[#914824]" /> Corrección de Elevación (Z)
+          </h2>
+          {(line.elevationOffset || 0) !== 0 && (
+            <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#914824]/12 text-[#914824]">
+              ΔZ {(line.elevationOffset || 0) >= 0 ? '+' : ''}
+              {(line.elevationOffset || 0).toFixed(2)} m
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {(
+            [
+              { id: 'raw', label: 'Bruta GPS' },
+              { id: 'linear', label: 'Tendencia lineal' },
+              { id: 'moving_avg', label: 'Suavizado local' },
+              { id: 'flat', label: 'Terreno plano' },
+            ] as { id: ElevationMode; label: string }[]
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => updateLine({ elevationMode: m.id, smoothElevation: m.id !== 'raw' })}
+              className={`py-2 px-2 rounded-xl text-[11px] font-bold border ${
+                currentElevMode === m.id
+                  ? 'bg-[#4D7F34] text-white border-[#4D7F34]'
+                  : 'bg-[#F6F4EF] text-[#575756] border-stone-300'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-[11px] font-bold text-[#575756] block mb-0.5">Offset vertical ΔZ (m)</label>
+            <input
+              type="number"
+              step="0.5"
+              value={line.elevationOffset ?? 0}
+              onChange={(e) => updateLine({ elevationOffset: Number(e.target.value) || 0, elevationRefNote: '' })}
+              className="w-full rounded-xl border border-stone-300 px-3 py-1.5 text-sm font-mono font-bold"
+            />
+          </div>
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={() => updateLine({ elevationOffset: 0, elevationRefNote: '' })}
+              className="w-full py-2 px-2 rounded-xl border border-stone-300 bg-[#F6F4EF] text-xs font-bold text-[#575756]"
+            >
+              Restablecer ΔZ = 0
+            </button>
+          </div>
+        </div>
+
+        {line.correctedPoints.length > 0 && (
+          <div className="bg-[#f7f1ea] rounded-xl p-2.5 space-y-2 text-xs">
+            <div className="font-bold text-[#914824]">Calibrar a Banco de Nivel / Cota topográfica real</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <select
+                value={calIdx}
+                onChange={(e) => setCalIdx(Number(e.target.value))}
+                className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-bold"
+              >
+                {line.correctedPoints.map((cp, idx) => (
+                  <option key={cp.index} value={idx}>
+                    {cp.elementId} ({cp.elevation.toFixed(1)} m)
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="0.1"
+                value={calTargetZ}
+                onChange={(e) => setCalTargetZ(e.target.value)}
+                placeholder="Cota real (m)"
+                className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleCalibrateBenchmark}
+                className="rounded-lg bg-[#4D7F34] text-white font-bold text-xs px-2 py-1.5"
+              >
+                Calibrar Z
+              </button>
+            </div>
+            {line.elevationRefNote && (
+              <div className="text-[11px] font-semibold text-[#3b6327]">✓ {line.elevationRefNote}</div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Corrected Table Preview */}

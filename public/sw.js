@@ -1,4 +1,4 @@
-const CACHE_NAME = 'prg-geocampo-v1.1.0';
+const CACHE_NAME = 'prg-geocampo-v1.2.0';
 const CORE_ASSETS = ['./', './index.html', './logo-prg.png', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

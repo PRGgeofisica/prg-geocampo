@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { FolderPlus, FolderOpen, GitMerge, Trash2, Check, Upload, Layers, Calendar } from 'lucide-react';
+import { FolderPlus, FolderOpen, GitMerge, Trash2, Check, Upload, Layers, Calendar, Bluetooth } from 'lucide-react';
 import { APP_VERSION, AREAS_PRG, EQUIPMENT_LIST, GeoProject } from '../types';
 import { buildProjectKey } from '../lib/geodesy';
-import { importProjectPackage, mergeProjects } from '../lib/storage';
+import { exportProjectPackage, importProjectPackage, mergeProjects } from '../lib/storage';
+import { shareViaBluetooth } from '../lib/exporters';
 
 interface Props {
   projects: GeoProject[];
@@ -225,6 +226,23 @@ export const ProjectSetup: React.FC<Props> = ({
             <GitMerge className="w-4 h-4" /> Unir Sesiones
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              setStatusMsg('Preparando paquete para Bluetooth...');
+              const { blob, filename } = await exportProjectPackage(activeProject, false, true);
+              await shareViaBluetooth(blob, filename);
+              setStatusMsg(`✓ ${filename} listo para enviar por Bluetooth / Quick Share / AirDrop.`);
+            } catch (err) {
+              setStatusMsg(`Error al enviar por Bluetooth: ${(err as Error).message}`);
+            }
+          }}
+          className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#1d4ed8] text-white font-bold text-xs shadow active:scale-95"
+        >
+          <Bluetooth className="w-4 h-4" /> Enviar Proyecto por Bluetooth (sin internet)
+        </button>
 
         <input ref={openInputRef} type="file" accept=".prgproj,.zip,.json" className="hidden" onChange={handleOpenPackage} />
         <input ref={mergeInputRef} type="file" accept=".prgproj,.zip,.json" className="hidden" onChange={handleMergePackage} />

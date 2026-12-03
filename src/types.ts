@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.1.0';
+export const APP_VERSION = 'v1.2.0';
 
 export interface AreaDef {
   code: string;
@@ -156,7 +156,22 @@ export interface CorrectedPoint {
   emTag: string;
 }
 
+export const GPR_PERMITTIVITY_PRESETS: { material: string; er: number; range: string }[] = [
+  { material: 'Asfalto seco', er: 4.0, range: '3 – 5' },
+  { material: 'Concreto seco', er: 5.5, range: '4 – 7' },
+  { material: 'Concreto húmedo', er: 8.5, range: '7 – 10' },
+  { material: 'Arena / grava seca', er: 4.5, range: '3 – 6' },
+  { material: 'Suelo arcilloso seco', er: 6.0, range: '4 – 8' },
+  { material: 'Suelo húmedo / limo', er: 12.0, range: '10 – 15' },
+  { material: 'Suelo saturado / arcilla húmeda', er: 22.0, range: '18 – 30' },
+  { material: 'Caliza / roca seca', er: 7.0, range: '5 – 9' },
+  { material: 'Agua dulce', er: 80.0, range: '80' },
+  { material: 'Aire', er: 1.0, range: '1' },
+];
+
 export type LineKind = 'temfn' | 'tre' | 'sismica' | 'gpr';
+export type TemfnMode = 'electrodes' | 'sensor';
+export type ElevationMode = 'raw' | 'linear' | 'moving_avg' | 'flat';
 export type CaptureMode = 'points' | 'endpoints' | 'anchor_azimuth';
 export type CorrectionMode = 'auto_short' | 'pca_weighted' | 'anchor_azimuth' | 'piecewise_bent' | 'gpr_track';
 
@@ -164,17 +179,24 @@ export interface SurveyLine {
   id: string;
   name: string;
   kind: LineKind;
+  temfnMode?: TemfnMode; // 'electrodes' (P-n = E-(n+1)) | 'sensor' (P-n = E-n)
   prefix: string; // E, G, M
   color: string;
   spacing: number; // apertura a (m)
   plannedCount: number; // N sensores
   consoleDepth: string; // ej. "200 m" para TEMFN
   odometerLength?: number; // Para GPR
+  gprPermittivity?: number; // Coeficiente de permitividad dieléctrica εr (GPR)
+  gprMaterial?: string; // Material de referencia GPR
+  gprAntennaFreq?: string; // Antena utilizada (ej. Dual 300/800 MHz)
   captureMode: CaptureMode;
   correctionMode: CorrectionMode;
   manualAzimuth: number;
   invertDirection: boolean;
   smoothElevation: boolean;
+  elevationMode?: ElevationMode; // 'raw' | 'linear' | 'moving_avg' | 'flat'
+  elevationOffset?: number; // Corrección vertical ΔZ (m) respecto a banco de nivel / geoide
+  elevationRefNote?: string; // Ej. "Calibrado a BN-1 = 2145.3 m en E-1"
   weightBySatellites: boolean;
   status: 'en_curso' | 'completado';
   // Condiciones de terreno (ficha cierre)

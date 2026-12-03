@@ -63,7 +63,11 @@ export async function countCachedTiles(): Promise<number> {
 }
 
 // Export project package (.prgproj — ZIP standard similar to QGIS .qgz)
-export async function exportProjectPackage(project: GeoProject, includePhotos: boolean): Promise<{ blob: Blob; filename: string }> {
+export async function exportProjectPackage(
+  project: GeoProject,
+  includePhotos: boolean,
+  bluetoothZip = false
+): Promise<{ blob: Blob; filename: string }> {
   const zip = new JSZip();
   const cleanProject: GeoProject = includePhotos
     ? project
@@ -80,7 +84,7 @@ export async function exportProjectPackage(project: GeoProject, includePhotos: b
     JSON.stringify(
       {
         format: 'prgproj',
-        version: '1.0',
+        version: '1.2',
         projectKey: project.projectKey,
         exportedAt: new Date().toISOString(),
         includePhotos,
@@ -89,8 +93,10 @@ export async function exportProjectPackage(project: GeoProject, includePhotos: b
       2
     )
   );
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  const suffix = includePhotos ? '_PROYECTO_COMPLETO.prgproj' : '_SESION_LIGERA.prgproj';
+  const rawBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  const blob = new Blob([rawBlob], { type: 'application/zip' });
+  const ext = bluetoothZip ? '.prgproj.zip' : '.prgproj';
+  const suffix = includePhotos ? `_PROYECTO_COMPLETO${ext}` : `_SESION_LIGERA${ext}`;
   return { blob, filename: `${project.projectKey}${suffix}` };
 }
 

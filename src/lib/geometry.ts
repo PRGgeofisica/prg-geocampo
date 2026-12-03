@@ -42,24 +42,50 @@ function computeWeightedPCA(pts: RawPoint[], weightBySat: boolean): { meanE: num
   return { meanE, meanN, azDeg };
 }
 
-function smoothElevations(zs: number[], enabled: boolean): number[] {
+function applyElevationCorrection(zs: number[], line: SurveyLine): number[] {
   const N = zs.length;
-  if (!enabled || N < 3) return [...zs];
-  let sumI = 0;
-  let sumZ = 0;
-  let sumIZ = 0;
-  let sumII = 0;
-  for (let i = 0; i < N; i++) {
-    sumI += i;
-    sumZ += zs[i];
-    sumIZ += i * zs[i];
-    sumII += i * i;
+  if (N === 0) return [];
+  const mode = line.elevationMode || (line.smoothElevation ? 'linear' : 'raw');
+  const offset = Number.isFinite(line.elevationOffset) ? Number(line.elevationOffset) : 0;
+
+  let base: number[];
+  if (mode === 'raw' || N < 2) {
+    base = [...zs];
+  } else if (mode === 'flat') {
+    const avg = zs.reduce((a, b) => a + b, 0) / N;
+    base = zs.map(() => avg);
+  } else if (mode === 'moving_avg') {
+    base = zs.map((z, i) => {
+      if (i === 0) return (z * 2 + zs[1]) / 3;
+      if (i === N - 1) return (zs[N - 2] + z * 2) / 3;
+      return (zs[i - 1] + z + zs[i + 1]) / 3;
+    });
+  } else {
+    // 'linear' least-squares trend
+    if (N < 3) {
+      base = [...zs];
+    } else {
+      let sumI = 0;
+      let sumZ = 0;
+      let sumIZ = 0;
+      let sumII = 0;
+      for (let i = 0; i < N; i++) {
+        sumI += i;
+        sumZ += zs[i];
+        sumIZ += i * zs[i];
+        sumII += i * i;
+      }
+      const denom = N * sumII - sumI * sumI;
+      if (Math.abs(denom) < 1e-9) {
+        base = [...zs];
+      } else {
+        const slope = (N * sumIZ - sumI * sumZ) / denom;
+        const intercept = (sumZ - slope * sumI) / N;
+        base = zs.map((_, i) => intercept + slope * i);
+      }
+    }
   }
-  const denom = N * sumII - sumI * sumI;
-  if (Math.abs(denom) < 1e-9) return [...zs];
-  const slope = (N * sumIZ - sumI * sumZ) / denom;
-  const intercept = (sumZ - slope * sumI) / N;
-  return zs.map((_, i) => intercept + slope * i);
+  return base.map((z) => z + offset);
 }
 
 function buildElementId(line: SurveyLine, i: number, total: number): string {
@@ -72,9 +98,16 @@ function buildElementId(line: SurveyLine, i: number, total: number): string {
 }
 
 function buildAttributionId(line: SurveyLine, i: number, total: number): string {
-  // Official P&RG TEMFN convention (AIDU ADMT 500AX-16D): P-n is located physically on E-(n+1)
-  if (line.kind === 'temfn' && i > 0 && i < total - 1) {
-    return `P-${i}`;
+  // Official P&RG TEMFN convention (AIDU ADMT 500AX-16D):
+  // - Arreglo de electrodos: P-n is located physically on E-(n+1) (ends carry "—")
+  // - Sensor magnético (sin clavar electrodos): P-n is located directly on E-n (1:1)
+  if (line.kind === 'temfn') {
+    if (line.temfnMode === 'sensor') {
+      return `P-${i + 1}`;
+    }
+    if (i > 0 && i < total - 1) {
+      return `P-${i}`;
+    }
   }
   return '—';
 }
@@ -99,7 +132,7 @@ export function recomputeLineCorrection(line: SurveyLine): SurveyLine {
 
   // Case 1: GPR continuous profile (keep vertices, optionally calibrate cumulative length to odometer)
   if (line.kind === 'gpr' && line.correctionMode === 'gpr_track') {
-    const zs = smoothElevations(orderedRaw.map((p) => p.elevation), line.smoothElevation);
+    const zs = applyElevationCorrection(orderedRaw.map((p) => p.elevation), line);
     coords = orderedRaw.map((p, i) => ({
       E: p.utmE,
       N: p.utmN,
@@ -127,7 +160,7 @@ export function recomputeLineCorrection(line: SurveyLine): SurveyLine {
     });
     breakIndices.push(orderedRaw.length - 1);
 
-    const zs = smoothElevations(orderedRaw.map((p) => p.elevation), line.smoothElevation);
+    const zs = applyElevationCorrection(orderedRaw.map((p) => p.elevation), line);
     const segAzs: number[] = [];
     let curE = orderedRaw[0].utmE;
     let curN = orderedRaw[0].utmN;
@@ -185,10 +218,11 @@ export function recomputeLineCorrection(line: SurveyLine): SurveyLine {
     const anchor = orderedRaw[0];
     const zStart = anchor.elevation;
     const zEnd = orderedRaw.length >= 2 ? orderedRaw[orderedRaw.length - 1].elevation : zStart;
-    const rawZs =
+    const interpolated =
       orderedRaw.length === count
-        ? smoothElevations(orderedRaw.map((p) => p.elevation), line.smoothElevation)
+        ? orderedRaw.map((p) => p.elevation)
         : Array.from({ length: count }, (_, i) => zStart + ((zEnd - zStart) * i) / Math.max(1, count - 1));
+    const rawZs = applyElevationCorrection(interpolated, line);
 
     for (let i = 0; i < count; i++) {
       coords.push({
@@ -210,7 +244,7 @@ export function recomputeLineCorrection(line: SurveyLine): SurveyLine {
     const totalLen = (orderedRaw.length - 1) * spacing;
     const originE = meanE - (totalLen / 2) * ux;
     const originN = meanN - (totalLen / 2) * uy;
-    const zs = smoothElevations(orderedRaw.map((p) => p.elevation), line.smoothElevation);
+    const zs = applyElevationCorrection(orderedRaw.map((p) => p.elevation), line);
 
     for (let i = 0; i < orderedRaw.length; i++) {
       coords.push({

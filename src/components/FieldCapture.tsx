@@ -18,12 +18,14 @@ import {
   CaptureMode,
   GeoProject,
   GnssSnapshot,
+  GPR_PERMITTIVITY_PRESETS,
   LINE_COLORS,
   LineKind,
   PointObservation,
   RawPoint,
   SevRecord,
   SurveyLine,
+  TemfnMode,
 } from '../types';
 import { evaluateQuality, formatChainage, latLonToUtm } from '../lib/geodesy';
 import { recomputeLineCorrection } from '../lib/geometry';
@@ -63,10 +65,14 @@ export const FieldCapture: React.FC<Props> = ({
   // New line creation wizard state
   const [showNewLine, setShowNewLine] = useState(false);
   const [newKind, setNewKind] = useState<LineKind>('temfn');
+  const [newTemfnMode, setNewTemfnMode] = useState<TemfnMode>('electrodes');
   const [newName, setNewName] = useState('');
   const [newSpacing, setNewSpacing] = useState<number>(2);
   const [newCount, setNewCount] = useState<number>(16);
   const [newDepth, setNewDepth] = useState<string>('200 m');
+  const [newGprEr, setNewGprEr] = useState<number>(5.5);
+  const [newGprMaterial, setNewGprMaterial] = useState<string>('Concreto seco');
+  const [newGprAntenna, setNewGprAntenna] = useState<string>('Dual 300 / 800 MHz (GSSI UtilityScan DF)');
   const [newCaptureMode, setNewCaptureMode] = useState<CaptureMode>('points');
   const [newManualAz, setNewManualAz] = useState<number>(90);
 
@@ -95,10 +101,13 @@ export const FieldCapture: React.FC<Props> = ({
   const openNewLineWizard = () => {
     const nextNum = project.lines.length + 1;
     setNewKind('temfn');
+    setNewTemfnMode('electrodes');
     setNewName(`Tendido ${nextNum}`);
     setNewSpacing(2);
     setNewCount(16);
     setNewDepth('200 m');
+    setNewGprEr(5.5);
+    setNewGprMaterial('Concreto seco');
     setNewCaptureMode('points');
     setShowNewLine(true);
   };
@@ -121,11 +130,15 @@ export const FieldCapture: React.FC<Props> = ({
       id: `line-${Date.now()}`,
       name: newName.trim() || `Tendido ${project.lines.length + 1}`,
       kind: newKind,
+      temfnMode: newKind === 'temfn' ? newTemfnMode : undefined,
       prefix: meta.prefix,
       color,
       spacing: Math.max(0.1, newSpacing || 2),
       plannedCount: Math.max(2, newCount || 16),
       consoleDepth: newKind === 'temfn' ? newDepth : '',
+      gprPermittivity: newKind === 'gpr' ? Math.max(1, newGprEr || 5.5) : undefined,
+      gprMaterial: newKind === 'gpr' ? newGprMaterial : undefined,
+      gprAntennaFreq: newKind === 'gpr' ? newGprAntenna : undefined,
       captureMode: newCaptureMode,
       correctionMode:
         newKind === 'gpr'
@@ -138,6 +151,8 @@ export const FieldCapture: React.FC<Props> = ({
       manualAzimuth: newManualAz,
       invertDirection: false,
       smoothElevation: true,
+      elevationMode: newKind === 'gpr' ? 'flat' : 'linear',
+      elevationOffset: 0,
       weightBySatellites: true,
       status: 'en_curso',
       surfaceType: 'Suelo',
@@ -188,8 +203,14 @@ export const FieldCapture: React.FC<Props> = ({
       label = nextIdx === 1 ? 'Inicio GPR' : `Vértice ${nextIdx}`;
       dist = 0;
     }
-    const attrLabel =
-      line.kind === 'temfn' && nextIdx >= 2 && nextIdx < line.plannedCount ? `P-${nextIdx - 1}` : null;
+    let attrLabel: string | null = null;
+    if (line.kind === 'temfn') {
+      if (line.temfnMode === 'sensor') {
+        attrLabel = `P-${nextIdx}`;
+      } else if (nextIdx >= 2 && nextIdx < line.plannedCount) {
+        attrLabel = `P-${nextIdx - 1}`;
+      }
+    }
     return { nextIdx, label, dist, attrLabel };
   };
 
@@ -686,8 +707,105 @@ export const FieldCapture: React.FC<Props> = ({
                 />
               </div>
 
-              {newKind !== 'gpr' && (
+              {newKind === 'gpr' ? (
+                <div className="bg-[#f7f1ea] rounded-xl p-3 border border-[#C7A07C]/60 space-y-2.5 text-xs">
+                  <div className="font-extrabold text-[#914824]">Parámetros de Georradar (GSSI UtilityScan DF)</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-bold text-[#575756] block mb-0.5">
+                        Coef. Permitividad (εr)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="1"
+                        max="81"
+                        value={newGprEr}
+                        onChange={(e) => {
+                          setNewGprEr(Math.max(1, Number(e.target.value) || 1));
+                          setNewGprMaterial('Personalizado');
+                        }}
+                        className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-sm font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-[#575756] block mb-0.5">Velocidad estimada</label>
+                      <div className="rounded-lg bg-white border border-stone-200 px-2.5 py-1.5 text-sm font-mono font-extrabold text-[#4D7F34]">
+                        {(0.2998 / Math.sqrt(Math.max(1, newGprEr || 1))).toFixed(3)} m/ns
+                      </div>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#575756] block mb-1">Material de referencia (1 toque)</label>
+                    <div className="flex flex-wrap gap-1">
+                      {GPR_PERMITTIVITY_PRESETS.map((pr) => (
+                        <button
+                          key={pr.material}
+                          type="button"
+                          onClick={() => {
+                            setNewGprEr(pr.er);
+                            setNewGprMaterial(pr.material);
+                          }}
+                          className={`px-2 py-1 rounded-full text-[10px] font-bold border ${
+                            newGprMaterial === pr.material
+                              ? 'bg-[#914824] text-white border-[#914824]'
+                              : 'bg-white text-[#575756] border-stone-300'
+                          }`}
+                        >
+                          {pr.material} ({pr.er})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#575756] block mb-0.5">Antena / Frecuencia</label>
+                    <input
+                      value={newGprAntenna}
+                      onChange={(e) => setNewGprAntenna(e.target.value)}
+                      className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              ) : (
                 <>
+                  {newKind === 'temfn' && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-[#575756] block">
+                        Modalidad de medición AIDU (Puntos de Atribución PA)
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setNewTemfnMode('electrodes')}
+                          className={`p-2 rounded-xl text-left border text-xs ${
+                            newTemfnMode === 'electrodes'
+                              ? 'bg-[#4D7F34] text-white border-[#4D7F34]'
+                              : 'bg-[#F6F4EF] border-stone-300 text-[#2B2D2A]'
+                          }`}
+                        >
+                          <div className="font-extrabold">Arreglo electrodos</div>
+                          <div className={`text-[10px] ${newTemfnMode === 'electrodes' ? 'text-white/85' : 'text-[#575756]'}`}>
+                            P-n sobre E-(n+1) · N−2 PA
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewTemfnMode('sensor')}
+                          className={`p-2 rounded-xl text-left border text-xs ${
+                            newTemfnMode === 'sensor'
+                              ? 'bg-[#914824] text-white border-[#914824]'
+                              : 'bg-[#F6F4EF] border-stone-300 text-[#2B2D2A]'
+                          }`}
+                        >
+                          <div className="font-extrabold">Sensor magnético</div>
+                          <div className={`text-[10px] ${newTemfnMode === 'sensor' ? 'text-white/85' : 'text-[#575756]'}`}>
+                            P-n = E-n (sin clavar) · N PA
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="text-[11px] font-bold text-[#575756]">Apertura a (m)</label>
@@ -700,7 +818,9 @@ export const FieldCapture: React.FC<Props> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[11px] font-bold text-[#575756]">Núm. sensores</label>
+                      <label className="text-[11px] font-bold text-[#575756]">
+                        {newKind === 'temfn' && newTemfnMode === 'sensor' ? 'Núm. estaciones' : 'Núm. sensores'}
+                      </label>
                       <input
                         type="number"
                         value={newCount}
@@ -719,9 +839,11 @@ export const FieldCapture: React.FC<Props> = ({
                   {newKind === 'temfn' && (
                     <div className="grid grid-cols-2 gap-2 bg-[#f7f1ea] rounded-xl p-2.5 text-xs">
                       <div>
-                        <span className="font-bold text-[#575756]">Puntos de atribución:</span>{' '}
+                        <span className="font-bold text-[#575756]">Puntos PA:</span>{' '}
                         <span className="font-extrabold text-[#4D7F34]">
-                          {Math.max(0, newCount - 2)} (P-1..P-{Math.max(0, newCount - 2)})
+                          {newTemfnMode === 'sensor'
+                            ? `${newCount} (P-1..P-${newCount}, 1:1)`
+                            : `${Math.max(0, newCount - 2)} (P-1..P-${Math.max(0, newCount - 2)})`}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">

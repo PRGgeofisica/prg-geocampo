@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Globe, Share2, Package, CheckSquare, Square, Wifi } from 'lucide-react';
+import { FileSpreadsheet, Globe, Share2, Package, CheckSquare, Square, Wifi, Bluetooth } from 'lucide-react';
 import { GeoProject } from '../types';
-import { generateExcelBlob, generateKmlBlob, generateKmzBlob, shareOrDownloadFile } from '../lib/exporters';
+import { generateExcelBlob, generateKmlBlob, generateKmzBlob, shareOrDownloadFile, shareViaBluetooth } from '../lib/exporters';
 import { exportProjectPackage } from '../lib/storage';
 
 interface Props {
@@ -226,6 +226,29 @@ export const ExportPanel: React.FC<Props> = ({ project }) => {
       >
         <Share2 className="w-5 h-5" />
         {exporting ? 'Generando archivos...' : 'Generar y Compartir Seleccionados (OneDrive / Slack / Drive)'}
+      </button>
+
+      {/* Dedicated Offline Bluetooth / Quick Share / AirDrop Project Transfer */}
+      <button
+        type="button"
+        disabled={exporting}
+        onClick={async () => {
+          setExporting(true);
+          setFeedback('Preparando proyecto para envío por Bluetooth...');
+          try {
+            const { blob, filename } = await exportProjectPackage(project, false, true);
+            await shareViaBluetooth(blob, filename);
+            setFeedback(`✓ ${filename} listo para enviar por Bluetooth / Quick Share / AirDrop (${fmtBytes(blob.size)}).`);
+          } catch (e) {
+            setFeedback(`Error al enviar por Bluetooth: ${(e as Error).message}`);
+          } finally {
+            setExporting(false);
+          }
+        }}
+        className="w-full py-3.5 rounded-2xl bg-[#1d4ed8] text-white font-extrabold text-sm shadow flex items-center justify-center gap-2 active:scale-[0.98]"
+      >
+        <Bluetooth className="w-5 h-5" />
+        Enviar Proyecto por Bluetooth / Cercano (sin internet)
       </button>
 
       {feedback && (
