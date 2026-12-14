@@ -21,10 +21,10 @@ const MANUAL_SECTIONS: Section[] = [
     title: '1. Flujo de trabajo en 4 pasos',
     tag: 'Inicio',
     bullets: [
-      'Paso 1 (Proyecto): llena Fecha (obligatoria), Área de P&RG, equipo geofísico y Responsable de GPS, y pulsa «Continuar a Paso 2».',
+      'Paso 1 (Proyecto): la app siempre abre aquí. Para crear un proyecto nuevo es obligatorio escribir el Nombre del proyecto y el Responsable de GPS, y pulsar «Crear y guardar proyecto». También puedes abrir un proyecto existente desde la lista.',
       'Paso 2 (Captura): crea un Tendido (TEMFN, TRE, Sísmica o GPR), SEV u Observación; captura puntos y cierra el tendido con sus condiciones y fotos.',
-      'Paso 3 (Mapa y Ajuste): en una sola pantalla dividida ves el mapa en vivo (Satélite / Curvas / Relieve) junto con los controles de azimut, brújula, elevación Z y perfil de desnivel.',
-      'Paso 4 (Exportar): verifica el resumen de calidad y comparte Excel, KMZ, KML o .prgproj por OneDrive, Slack, Drive o Bluetooth.',
+      'Paso 3 (Mapa y Ajuste): visualiza el mapa (Satélite / Curvas / Relieve) junto con los controles de azimut, brújula, elevación Z y perfil topográfico.',
+      'Paso 4 (Exportar): elige Completo (Excel + KMZ) o Ligero (Excel + KML) y pulsa Compartir, o transfiere el proyecto a otro teléfono por Bluetooth.',
     ],
   },
   {
@@ -56,7 +56,7 @@ const MANUAL_SECTIONS: Section[] = [
     bullets: [
       'Modalidad Arreglo de electrodos: E-n es el electrodo físico (E-1..E-N) y P-n (punto de atribución) se ubica sobre E-(n+1) (10E→8P, 14E→12P, 16E→14P; extremos llevan «—»).',
       'Modalidad Sensor magnético (sin clavar electrodos, p. ej. concreto/asfalto/roca): cada estación se lee de forma independiente y el punto de atribución coincide 1:1 con la estación (E-n = P-n, N estaciones → N puntos PA).',
-      'Puedes elegir la modalidad al crear el tendido o cambiarla después en la pestaña Ajuste.',
+      'Puedes elegir la modalidad al crear el tendido o cambiarla después en Mapa y Ajuste.',
       'Marca la casilla de electrodos humedecidos cuando se riegue el terreno seco (control de static shift), e indica en qué electrodo (ej. E-5 / P-4) existe interferencia EM.',
     ],
   },
@@ -72,13 +72,14 @@ const MANUAL_SECTIONS: Section[] = [
   },
   {
     id: 'gnss',
-    title: '6. Calidad GNSS y satélites',
+    title: '6. Calidad GNSS, satélites y receptor externo',
     tag: 'GPS',
     bullets: [
       'EXCELENTE: precisión ≤ 3.5 m, ≥ 12 satélites en uso y HDOP ≤ 1.1.',
       'BUENA: precisión ≤ 7.0 m, ≥ 8 satélites y HDOP ≤ 1.8.',
       'MEDIA: precisión ≤ 12 m (conviene promediar 5–10 s).',
       'BAJA: precisión > 12 m (espera unos segundos a cielo abierto o muévete fuera de obstáculos antes de fijar extremos).',
+      'Receptor GNSS externo (RTK / submétrico): enlaza el receptor por Bluetooth usando la app puente del fabricante (Android: Ubicación simulada / Mock Location; iPhone: receptor certificado MFi). GeoCampo recibirá las coordenadas de alta precisión automáticamente.',
       'Toca la barra superior de GPS para abrir el Monitor Satelital y ver constelaciones activas (GPS, GLONASS, Galileo, BeiDou, QZSS).',
     ],
   },
@@ -98,8 +99,8 @@ const MANUAL_SECTIONS: Section[] = [
     title: '8. Bluetooth y continuidad entre teléfonos (.prgproj)',
     tag: 'Equipo',
     bullets: [
-      'El progreso se guarda automáticamente en el teléfono tras cada lectura (si se apaga o cierra la app, al reabrir continúas donde te quedaste).',
-      'Envío por Bluetooth sin internet: en Proyecto o Exportar toca «Enviar Proyecto por Bluetooth» para transferir el archivo .prgproj.zip directamente al teléfono de otro compañero (o por Quick Share / AirDrop).',
+      'Una vez creado el proyecto, el progreso de captura se guarda automáticamente en el teléfono tras cada lectura (si se apaga o cierra la app, al reabrir continúas donde te quedaste).',
+      'Envío por Bluetooth: en Exportar toca «Enviar por Bluetooth» para transferir el archivo .prgproj.zip directamente al teléfono de otro compañero.',
       'En el teléfono receptor entra a Proyecto → «Unir Sesiones» para integrar tendidos, puntos faltantes, SEV y observaciones sin duplicar ni sobrescribir registros existentes.',
     ],
   },
@@ -108,10 +109,10 @@ const MANUAL_SECTIONS: Section[] = [
     title: '9. Exportación, fotografías y datos móviles',
     tag: 'Salida',
     bullets: [
-      'Fotografías: cada foto tomada desde la app conserva su original en resolución completa en la galería del teléfono; en el KMZ se incrusta una copia optimizada para mantener el archivo ágil.',
+      'Entrega para Gabinete: selecciona «Completo (Excel + KMZ con fotos)» cuando tengas Wi-Fi o buena señal, o «Ligero (Excel + KML)» con datos móviles limitados, y pulsa el botón Compartir.',
+      'Fotografías: cada foto tomada desde la app conserva su original en resolución completa en la galería del teléfono; en el KMZ se incrusta una copia optimizada.',
       'Excel P&RG (.xlsx): incluye Resumen, Coordenadas Consolidadas, una hoja por tendido, SEV, Observaciones/Cruces y una sola hoja exclusiva «Datos_Brutos_GPS» sin alterar.',
-      'KMZ Completo: muestra 01_DATOS_CORREGIDOS activo y 02_DATOS_BRUTOS oculto para comparación en Google Earth, con fotos integradas.',
-      'Con señal celular débil: envía primero Excel + KML Corregido Ligero (unos pocos KB) y sube el KMZ Completo al contar con Wi-Fi.',
+      'Opciones avanzadas: si necesitas descargar únicamente un archivo individual (solo Excel, solo KMZ, solo KML o archivo bruto), abre el menú desplegable «Opciones avanzadas».',
     ],
   },
 ];

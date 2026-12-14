@@ -1091,7 +1091,7 @@ export const FieldCapture: React.FC<Props> = ({
               onClick={onGoToMapAdjust}
               className="w-full py-3.5 rounded-2xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
             >
-              <span>Continuar a Paso 3: Ver Mapa y Ajustar</span>
+              <span>Ver en Mapa y Ajustar</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           )}

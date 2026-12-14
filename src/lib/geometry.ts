@@ -84,7 +84,7 @@ export function assessLineOrientationReliability(line: SurveyLine): {
       level: 'alta',
       avgAccuracy,
       ratio,
-      message: 'Orientación fija por Azimut de Brújula (protegida contra dispersión GPS de celular gama media).',
+      message: 'Orientación fija por azimut de brújula.',
     };
   }
   if (avgAccuracy >= 7.5 || ratio >= 0.16) {
@@ -92,7 +92,7 @@ export function assessLineOrientationReliability(line: SurveyLine): {
       level: 'revisar_brujula',
       avgAccuracy,
       ratio,
-      message: `Dispersión GPS alta (±${avgAccuracy} m) respecto a la longitud del tendido (${totalLen} m). En equipos de gama media esto puede girar la orientación; se recomienda fijar el rumbo con Brújula (Ancla + Azimut).`,
+      message: `Dispersión GPS alta (±${avgAccuracy} m) respecto a la longitud del tendido (${totalLen} m). Se recomienda fijar el rumbo real con brújula (Ancla + Azimut).`,
     };
   }
   if (avgAccuracy >= 4.5 || ratio >= 0.08) {
@@ -100,14 +100,14 @@ export function assessLineOrientationReliability(line: SurveyLine): {
       level: 'media',
       avgAccuracy,
       ratio,
-      message: `Precisión GPS moderada (±${avgAccuracy} m). Verifica en el mapa que el rumbo coincida con tu brújula de campo.`,
+      message: `Precisión GPS moderada (±${avgAccuracy} m). Verifica en el mapa que el rumbo coincida con la brújula de campo.`,
     };
   }
   return {
     level: 'alta',
     avgAccuracy,
     ratio,
-    message: `Buena geometría GNSS (±${avgAccuracy} m) para el ajuste del tendido.`,
+    message: `Geometría GNSS adecuada (±${avgAccuracy} m) para el ajuste del tendido.`,
   };
 }
 

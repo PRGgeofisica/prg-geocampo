@@ -15,9 +15,9 @@ interface Props {
 }
 
 const MODE_OPTIONS: { id: CorrectionMode; label: string; hint: string }[] = [
-  { id: 'pca_weighted', label: 'Regresión PCA robusta (ponderada)', hint: 'Ajuste recto óptimo ponderando por satélites/HDOP y filtrando saltos GPS.' },
-  { id: 'anchor_azimuth', label: 'Ancla + Azimut de Brújula (Rec. gama media)', hint: 'Fija la orientación real con brújula y centra el tendido en tus puntos más precisos.' },
-  { id: 'auto_short', label: '2 extremos (Auto corto ≤ 50 m)', hint: 'Genera todos los puntos equidistantes entre el inicio y fin.' },
+  { id: 'pca_weighted', label: 'Regresión PCA ponderada', hint: 'Ajuste recto óptimo ponderando por satélites/HDOP y filtrando saltos GPS.' },
+  { id: 'anchor_azimuth', label: 'Ancla + Azimut de brújula', hint: 'Fija la orientación real medida con brújula y centra el tendido en los puntos más precisos.' },
+  { id: 'auto_short', label: '2 extremos (tendido corto ≤ 50 m)', hint: 'Genera todos los puntos equidistantes entre el inicio y fin.' },
   { id: 'piecewise_bent', label: 'Por tramos (quiebres)', hint: 'Conserva los ángulos de desviación en los vértices marcados como quiebre.' },
   { id: 'gpr_track', label: 'Perfil continuo GPR', hint: 'Conserva trayectoria real y calibra distancia acumulada al odómetro.' },
 ];
@@ -601,7 +601,7 @@ export const GeometryPanel: React.FC<Props> = ({
           onClick={onGoToExport}
           className="w-full py-3.5 rounded-2xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
         >
-          <span>Continuar a Paso 4: Exportar y Compartir</span>
+          <span>Ir a Exportar y Compartir</span>
           <ArrowRight className="w-4 h-4" />
         </button>
       )}

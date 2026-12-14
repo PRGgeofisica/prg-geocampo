@@ -33,7 +33,7 @@ export const MapAndGeometry: React.FC<Props> = ({
       {/* Unified Step 3 Sub-Navigation */}
       <div className="bg-white border-b border-[#C7A07C]/45 px-3 py-1.5 flex items-center justify-between gap-2 sticky top-0 z-[500]">
         <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#4D7F34] shrink-0">
-          Paso 3 · Mapa y Ajuste
+          Mapa y Ajuste
         </span>
         <div className="flex bg-[#f7f1ea] p-0.5 rounded-xl border border-[#C7A07C]/50 text-[11px] font-bold">
           <button

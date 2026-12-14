@@ -1,7 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Globe, Share2, Package, CheckSquare, Square, Wifi, Bluetooth, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  FileSpreadsheet,
+  Globe,
+  Share2,
+  Package,
+  Wifi,
+  Bluetooth,
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { GeoProject } from '../types';
-import { generateExcelBlob, generateKmlBlob, generateKmzBlob, shareOrDownloadFile, shareViaBluetooth } from '../lib/exporters';
+import {
+  generateExcelBlob,
+  generateKmlBlob,
+  generateKmzBlob,
+  shareOrDownloadFile,
+  shareViaBluetooth,
+} from '../lib/exporters';
 import { exportProjectPackage } from '../lib/storage';
 
 interface Props {
@@ -16,12 +33,8 @@ function fmtBytes(bytes: number): string {
 }
 
 export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpToCapture }) => {
-  const [selExcel, setSelExcel] = useState(true);
-  const [selKmz, setSelKmz] = useState(true);
-  const [selKmlCorr, setSelKmlCorr] = useState(false);
-  const [selKmlRaw, setSelKmlRaw] = useState(false);
-  const [selProjLight, setSelProjLight] = useState(false);
-  const [selProjFull, setSelProjFull] = useState(false);
+  const [lightDelivery, setLightDelivery] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState('');
 
@@ -48,35 +61,12 @@ export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpT
     };
   }, [project]);
 
-  const handleExportSingle = async (kind: 'excel' | 'kmz' | 'kml_corr' | 'kml_raw' | 'proj_light' | 'proj_full') => {
+  const runAction = async (label: string, fn: () => Promise<string>) => {
     setExporting(true);
-    setFeedback('Generando archivo...');
+    setFeedback(label);
     try {
-      if (kind === 'excel') {
-        const { blob, filename } = generateExcelBlob(project);
-        await shareOrDownloadFile(blob, filename, 'Excel P&RG');
-        setFeedback(`✓ ${filename} generado (${fmtBytes(blob.size)}).`);
-      } else if (kind === 'kmz') {
-        const { blob, filename, photoCount } = await generateKmzBlob(project);
-        await shareOrDownloadFile(blob, filename, 'KMZ Completo P&RG');
-        setFeedback(`✓ ${filename} generado con ${photoCount} foto(s) (${fmtBytes(blob.size)}).`);
-      } else if (kind === 'kml_corr') {
-        const { blob, filename } = generateKmlBlob(project, 'corrected');
-        await shareOrDownloadFile(blob, filename, 'KML Corregido');
-        setFeedback(`✓ ${filename} generado (${fmtBytes(blob.size)}).`);
-      } else if (kind === 'kml_raw') {
-        const { blob, filename } = generateKmlBlob(project, 'raw');
-        await shareOrDownloadFile(blob, filename, 'KML Bruto');
-        setFeedback(`✓ ${filename} generado (${fmtBytes(blob.size)}).`);
-      } else if (kind === 'proj_light') {
-        const { blob, filename } = await exportProjectPackage(project, false);
-        await shareOrDownloadFile(blob, filename, 'Sesión Ligera .prgproj');
-        setFeedback(`✓ ${filename} generado (${fmtBytes(blob.size)}).`);
-      } else {
-        const { blob, filename } = await exportProjectPackage(project, true);
-        await shareOrDownloadFile(blob, filename, 'Proyecto Completo .prgproj');
-        setFeedback(`✓ ${filename} generado (${fmtBytes(blob.size)}).`);
-      }
+      const doneMsg = await fn();
+      setFeedback(doneMsg);
     } catch (e) {
       setFeedback(`Error al exportar: ${(e as Error).message}`);
     } finally {
@@ -84,96 +74,51 @@ export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpT
     }
   };
 
-  const handleExportSelected = async () => {
-    const queue: ('excel' | 'kmz' | 'kml_corr' | 'kml_raw' | 'proj_light' | 'proj_full')[] = [];
-    if (selExcel) queue.push('excel');
-    if (selKmz) queue.push('kmz');
-    if (selKmlCorr) queue.push('kml_corr');
-    if (selKmlRaw) queue.push('kml_raw');
-    if (selProjLight) queue.push('proj_light');
-    if (selProjFull) queue.push('proj_full');
+  const handleMainDelivery = () =>
+    runAction('Generando entrega para gabinete...', async () => {
+      const excel = generateExcelBlob(project);
+      await shareOrDownloadFile(excel.blob, excel.filename, 'Excel P&RG');
+      if (lightDelivery) {
+        const kml = generateKmlBlob(project, 'corrected');
+        await shareOrDownloadFile(kml.blob, kml.filename, 'KML Corregido');
+        return `✓ Entrega ligera lista: ${excel.filename} y ${kml.filename}.`;
+      }
+      const kmz = await generateKmzBlob(project);
+      await shareOrDownloadFile(kmz.blob, kmz.filename, 'KMZ Completo P&RG');
+      return `✓ Entrega completa lista: ${excel.filename} y ${kmz.filename} (${kmz.photoCount} foto(s)).`;
+    });
 
-    if (queue.length === 0) {
-      setFeedback('Selecciona al menos un formato para exportar.');
-      return;
-    }
+  const handleBluetoothProject = () =>
+    runAction('Preparando proyecto para envío por Bluetooth...', async () => {
+      const { blob, filename } = await exportProjectPackage(project, false, true);
+      await shareViaBluetooth(blob, filename);
+      return `✓ ${filename} enviado (${fmtBytes(blob.size)}). El destinatario lo abre en Proyecto → Unir Sesiones.`;
+    });
 
-    for (const item of queue) {
-      await handleExportSingle(item);
-    }
-  };
-
-  const items = [
-    {
-      key: 'excel' as const,
-      checked: selExcel,
-      toggle: () => setSelExcel((v) => !v),
-      icon: FileSpreadsheet,
-      title: 'Excel Estructurado P&RG (.xlsx)',
-      desc: 'Resumen, Coordenadas Consolidadas, hojas por tendido, SEV, Observaciones y hoja única Datos_Brutos_GPS.',
-      size: fmtBytes(stats.excelBytes),
-    },
-    {
-      key: 'kmz' as const,
-      checked: selKmz,
-      toggle: () => setSelKmz((v) => !v),
-      icon: Globe,
-      title: `KMZ Unificado con Fotografías (${stats.photoCount} foto${stats.photoCount === 1 ? '' : 's'})`,
-      desc: 'Carpeta 01_DATOS_CORREGIDOS visible + 02_DATOS_BRUTOS oculta y fotografías embebidas.',
-      size: fmtBytes(stats.kmzBytes),
-    },
-    {
-      key: 'kml_corr' as const,
-      checked: selKmlCorr,
-      toggle: () => setSelKmlCorr((v) => !v),
-      icon: Globe,
-      title: 'KML Corregido Ligero (sin fotos)',
-      desc: 'Ideal para envío rápido con señal celular limitada o revisión inmediata en Google Earth.',
-      size: fmtBytes(stats.kmlCorrBytes),
-    },
-    {
-      key: 'kml_raw' as const,
-      checked: selKmlRaw,
-      toggle: () => setSelKmlRaw((v) => !v),
-      icon: Globe,
-      title: 'KML Datos Brutos GPS',
-      desc: 'Solo las lecturas originales de campo con precisión, satélites y HDOP.',
-      size: fmtBytes(stats.kmlRawBytes),
-    },
-    {
-      key: 'proj_light' as const,
-      checked: selProjLight,
-      toggle: () => setSelProjLight((v) => !v),
-      icon: Package,
-      title: 'Paquete de Proyecto Ligero (.prgproj)',
-      desc: 'Para transferir o unir sesiones entre compañeros en campo (sin fotos pesadas).',
-      size: fmtBytes(stats.projLightBytes),
-    },
-    {
-      key: 'proj_full' as const,
-      checked: selProjFull,
-      toggle: () => setSelProjFull((v) => !v),
-      icon: Package,
-      title: 'Paquete de Proyecto Completo (.prgproj)',
-      desc: 'Respaldo integral con capas de referencia, datos corregidos, brutos y todas las fotos.',
-      size: fmtBytes(stats.projFullBytes),
-    },
-  ];
+  const handleSharePrgProj = (includePhotos: boolean) =>
+    runAction('Generando paquete .prgproj...', async () => {
+      const { blob, filename } = await exportProjectPackage(project, includePhotos, false);
+      await shareOrDownloadFile(blob, filename, 'Paquete de Proyecto .prgproj');
+      return `✓ ${filename} generado (${fmtBytes(blob.size)}).`;
+    });
 
   const missingResponsible = !project.gpsResponsible.trim();
   const openLinesCount = project.lines.filter((l) => l.status !== 'completado').length;
   const totalElements = project.lines.length + project.sevs.length + project.observations.length;
+  const mainDeliverySize = lightDelivery
+    ? stats.excelBytes + stats.kmlCorrBytes
+    : stats.excelBytes + stats.kmzBytes;
 
   return (
     <div className="p-3.5 pb-24 space-y-3.5 max-w-2xl mx-auto">
+      {/* Project Readiness Summary */}
       <div className="bg-white rounded-2xl p-4 border border-[#C7A07C]/50 shadow-sm space-y-2">
-        <div className="text-[11px] font-bold uppercase text-[#914824]">Paso 4 · Revisar y Exportar</div>
+        <div className="text-[11px] font-bold uppercase text-[#914824]">Resumen del Proyecto</div>
         <div className="font-mono font-extrabold text-sm text-[#4D7F34] break-all">{project.projectKey}</div>
         <div className="text-xs text-[#575756]">
           {project.lines.length} tendido(s) · {project.sevs.length} SEV · {project.observations.length} observación(es) · {stats.photoCount} foto(s)
         </div>
 
-        {/* Pre-export quick quality checklist */}
         <div className="pt-2 border-t border-stone-100 space-y-1 text-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5">
@@ -182,7 +127,7 @@ export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpT
               ) : (
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#4D7F34]" />
               )}
-              {missingResponsible ? 'Falta capturar Responsable de GPS' : `Responsable GPS: ${project.gpsResponsible}`}
+              {missingResponsible ? 'Falta Responsable de GPS' : `Responsable GPS: ${project.gpsResponsible}`}
             </span>
             {missingResponsible && onJumpToProject && (
               <button type="button" onClick={onJumpToProject} className="text-[11px] font-bold text-[#914824] underline">
@@ -200,8 +145,8 @@ export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpT
               {totalElements === 0
                 ? 'Aún no hay elementos capturados'
                 : openLinesCount > 0
-                  ? `${openLinesCount} tendido(s) aún en curso (sin ficha de cierre)`
-                  : 'Todos los tendidos con ficha cerrada'}
+                  ? `${openLinesCount} tendido(s) sin ficha de cierre`
+                  : 'Todos los tendidos finalizados'}
             </span>
             {(totalElements === 0 || openLinesCount > 0) && onJumpToCapture && (
               <button type="button" onClick={onJumpToCapture} className="text-[11px] font-bold text-[#914824] underline">
@@ -212,88 +157,191 @@ export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpT
         </div>
       </div>
 
-      {/* Mobile Data Tip */}
-      {stats.kmzBytes > 1024 * 1024 && (
-        <div className="bg-[#f7f1ea] border border-[#C7A07C] rounded-xl p-3 text-xs text-[#575756] flex items-start gap-2">
-          <Wifi className="w-4 h-4 text-[#914824] shrink-0 mt-0.5" />
+      {/* Card 1: Main Gabinete Delivery (Excel + KMZ or Light KML) */}
+      <div className="bg-white rounded-2xl p-4 border-2 border-[#4D7F34] shadow-sm space-y-3">
+        <div className="flex items-start justify-between gap-2">
           <div>
-            <b>Sugerencia de datos móviles:</b> El KMZ con fotos pesa aprox. <b>{fmtBytes(stats.kmzBytes)}</b>. Si estás en zona con señal débil, puedes enviar primero el <b>Excel + KML Corregido Ligero</b> y subir el KMZ completo al tener Wi-Fi.
+            <h2 className="text-sm font-extrabold text-[#2B2D2A] flex items-center gap-1.5">
+              <FileSpreadsheet className="w-4 h-4 text-[#4D7F34]" />
+              1. Entrega para Gabinete
+            </h2>
+            <p className="text-xs text-[#575756] mt-0.5">
+              Genera el <b>Excel estructurado P&amp;RG</b> (corregido + hoja única de datos brutos) y el archivo para <b>Google Earth</b>.
+            </p>
           </div>
+          <span className="shrink-0 font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#f7f1ea] text-[#914824]">
+            ~{fmtBytes(mainDeliverySize)}
+          </span>
         </div>
-      )}
 
-      {/* Checklist of Exportables */}
-      <div className="space-y-2">
-        {items.map((it) => {
-          const Icon = it.icon;
-          return (
-            <div
-              key={it.key}
-              className={`bg-white rounded-2xl p-3.5 border transition flex items-start gap-3 ${
-                it.checked ? 'border-[#4D7F34] shadow-sm' : 'border-[#C7A07C]/40'
-              }`}
-            >
-              <button type="button" onClick={it.toggle} className="mt-0.5 text-[#4D7F34]">
-                {it.checked ? <CheckSquare className="w-5 h-5" /> : <Square className="w-5 h-5 text-stone-400" />}
-              </button>
-              <div className="flex-1 min-w-0" onClick={it.toggle}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-xs sm:text-sm text-[#2B2D2A] flex items-center gap-1.5">
-                    <Icon className="w-4 h-4 text-[#4D7F34] shrink-0" />
-                    {it.title}
-                  </span>
-                  <span className="shrink-0 font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#f7f1ea] text-[#914824]">
-                    {it.size}
-                  </span>
-                </div>
-                <p className="text-[11px] text-[#575756] mt-0.5 leading-snug">{it.desc}</p>
-              </div>
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => handleExportSingle(it.key)}
-                className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#f7f1ea] text-[#4D7F34] text-xs font-bold hover:bg-[#4D7F34] hover:text-white transition"
-              >
-                Enviar
-              </button>
-            </div>
-          );
-        })}
+        {/* Clean 2-option delivery toggle */}
+        <div className="grid grid-cols-2 gap-1.5 bg-[#f7f1ea] p-1 rounded-xl border border-[#C7A07C]/50 text-xs">
+          <button
+            type="button"
+            onClick={() => setLightDelivery(false)}
+            className={`py-2 px-2 rounded-lg font-bold transition ${
+              !lightDelivery ? 'bg-[#4D7F34] text-white shadow-xs' : 'text-[#575756]'
+            }`}
+          >
+            Completo (Excel + KMZ)
+          </button>
+          <button
+            type="button"
+            onClick={() => setLightDelivery(true)}
+            className={`py-2 px-2 rounded-lg font-bold transition ${
+              lightDelivery ? 'bg-[#4D7F34] text-white shadow-xs' : 'text-[#575756]'
+            }`}
+          >
+            Ligero (Excel + KML)
+          </button>
+        </div>
+
+        {!lightDelivery && stats.kmzBytes > 1024 * 1024 && (
+          <div className="flex items-start gap-2 text-[11px] text-[#575756] bg-[#F6F4EF] rounded-xl p-2.5">
+            <Wifi className="w-4 h-4 text-[#914824] shrink-0 mt-0.5" />
+            <span>
+              El KMZ incluye {stats.photoCount} foto(s) (~{fmtBytes(stats.kmzBytes)}). Con señal celular débil puedes elegir <b>Ligero (Excel + KML)</b> y enviar el KMZ completo al contar con Wi-Fi.
+            </span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          disabled={exporting}
+          onClick={handleMainDelivery}
+          className="w-full py-3.5 rounded-xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
+        >
+          <Share2 className="w-4 h-4" />
+          {exporting ? 'Generando archivos...' : 'Exportar y Compartir (OneDrive / Slack / Drive)'}
+        </button>
       </div>
 
-      {/* Main Share Action */}
-      <button
-        type="button"
-        disabled={exporting}
-        onClick={handleExportSelected}
-        className="w-full py-4 rounded-2xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-lg flex items-center justify-center gap-2 active:scale-[0.98]"
-      >
-        <Share2 className="w-5 h-5" />
-        {exporting ? 'Generando archivos...' : 'Generar y Compartir Seleccionados (OneDrive / Slack / Drive)'}
-      </button>
+      {/* Card 2: Transfer Project to Another Phone */}
+      <div className="bg-white rounded-2xl p-4 border border-[#C7A07C]/50 shadow-sm space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#2B2D2A] flex items-center gap-1.5">
+              <Package className="w-4 h-4 text-[#1d4ed8]" />
+              2. Pasar Proyecto a Otro Teléfono
+            </h2>
+            <p className="text-xs text-[#575756] mt-0.5">
+              Para continuar el levantamiento en otro equipo o unir sesiones de dos brigadas.
+            </p>
+          </div>
+          <span className="shrink-0 font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-[#1d4ed8]">
+            ~{fmtBytes(stats.projLightBytes)}
+          </span>
+        </div>
 
-      {/* Dedicated Offline Bluetooth / Quick Share / AirDrop Project Transfer */}
-      <button
-        type="button"
-        disabled={exporting}
-        onClick={async () => {
-          setExporting(true);
-          setFeedback('Preparando proyecto para envío por Bluetooth...');
-          try {
-            const { blob, filename } = await exportProjectPackage(project, false, true);
-            await shareViaBluetooth(blob, filename);
-            setFeedback(`✓ ${filename} listo para enviar por Bluetooth / Quick Share / AirDrop (${fmtBytes(blob.size)}).`);
-          } catch (e) {
-            setFeedback(`Error al enviar por Bluetooth: ${(e as Error).message}`);
-          } finally {
-            setExporting(false);
-          }
-        }}
-        className="w-full py-3.5 rounded-2xl bg-[#1d4ed8] text-white font-extrabold text-sm shadow flex items-center justify-center gap-2 active:scale-[0.98]"
-      >
-        <Bluetooth className="w-5 h-5" />
-        Enviar Proyecto por Bluetooth / Cercano (sin internet)
-      </button>
+        <button
+          type="button"
+          disabled={exporting}
+          onClick={handleBluetoothProject}
+          className="w-full py-3 rounded-xl bg-[#1d4ed8] text-white font-extrabold text-xs sm:text-sm shadow flex items-center justify-center gap-2 active:scale-[0.98]"
+        >
+          <Bluetooth className="w-4 h-4" />
+          Enviar por Bluetooth / Cercano (sin internet)
+        </button>
+
+        <button
+          type="button"
+          disabled={exporting}
+          onClick={() => handleSharePrgProj(false)}
+          className="w-full py-2.5 rounded-xl border border-stone-300 bg-[#F6F4EF] text-[#2B2D2A] font-bold text-xs"
+        >
+          Compartir archivo .prgproj por WhatsApp / OneDrive
+        </button>
+      </div>
+
+      {/* Collapsible Advanced Individual Exports */}
+      <div className="bg-white rounded-2xl border border-[#C7A07C]/45 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-[#575756]"
+        >
+          <span>Opciones avanzadas (descargar archivos por separado)</span>
+          {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </button>
+
+        {showAdvanced && (
+          <div className="px-4 pb-4 pt-1 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() =>
+                runAction('Generando Excel...', async () => {
+                  const f = generateExcelBlob(project);
+                  await shareOrDownloadFile(f.blob, f.filename, 'Excel P&RG');
+                  return `✓ ${f.filename} listo (${fmtBytes(f.blob.size)}).`;
+                })
+              }
+              className="p-2.5 rounded-xl bg-[#F6F4EF] border border-stone-200 font-bold text-left flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5"><FileSpreadsheet className="w-4 h-4 text-[#4D7F34]" /> Solo Excel (.xlsx)</span>
+              <span className="font-mono text-[10px] text-[#575756]">{fmtBytes(stats.excelBytes)}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() =>
+                runAction('Generando KMZ...', async () => {
+                  const f = await generateKmzBlob(project);
+                  await shareOrDownloadFile(f.blob, f.filename, 'KMZ Completo');
+                  return `✓ ${f.filename} listo (${fmtBytes(f.blob.size)}).`;
+                })
+              }
+              className="p-2.5 rounded-xl bg-[#F6F4EF] border border-stone-200 font-bold text-left flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5"><Globe className="w-4 h-4 text-[#4D7F34]" /> Solo KMZ con fotos</span>
+              <span className="font-mono text-[10px] text-[#575756]">{fmtBytes(stats.kmzBytes)}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() =>
+                runAction('Generando KML corregido...', async () => {
+                  const f = generateKmlBlob(project, 'corrected');
+                  await shareOrDownloadFile(f.blob, f.filename, 'KML Corregido');
+                  return `✓ ${f.filename} listo (${fmtBytes(f.blob.size)}).`;
+                })
+              }
+              className="p-2.5 rounded-xl bg-[#F6F4EF] border border-stone-200 font-bold text-left flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5"><Globe className="w-4 h-4 text-[#914824]" /> Solo KML Corregido</span>
+              <span className="font-mono text-[10px] text-[#575756]">{fmtBytes(stats.kmlCorrBytes)}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() =>
+                runAction('Generando KML bruto...', async () => {
+                  const f = generateKmlBlob(project, 'raw');
+                  await shareOrDownloadFile(f.blob, f.filename, 'KML Bruto');
+                  return `✓ ${f.filename} listo (${fmtBytes(f.blob.size)}).`;
+                })
+              }
+              className="p-2.5 rounded-xl bg-[#F6F4EF] border border-stone-200 font-bold text-left flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5"><Globe className="w-4 h-4 text-red-600" /> Solo KML Datos Brutos</span>
+              <span className="font-mono text-[10px] text-[#575756]">{fmtBytes(stats.kmlRawBytes)}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={() => handleSharePrgProj(true)}
+              className="sm:col-span-2 p-2.5 rounded-xl bg-[#F6F4EF] border border-stone-200 font-bold text-left flex items-center justify-between"
+            >
+              <span className="flex items-center gap-1.5"><Package className="w-4 h-4 text-[#914824]" /> Respaldo integral .prgproj (con fotografías)</span>
+              <span className="font-mono text-[10px] text-[#575756]">{fmtBytes(stats.projFullBytes)}</span>
+            </button>
+          </div>
+        )}
+      </div>
 
       {feedback && (
         <div className="rounded-xl bg-[#4D7F34]/12 border border-[#4D7F34]/35 px-3.5 py-2.5 text-xs font-semibold text-[#3b6327]">

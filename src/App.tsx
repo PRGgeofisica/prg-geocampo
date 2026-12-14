@@ -6,7 +6,7 @@ import { APP_VERSION, GeoProject, GnssSnapshot } from './types';
 import { buildProjectKey } from './lib/geodesy';
 import { deleteProject, listProjects, saveProject } from './lib/storage';
 import { getGnssSnapshot, startNativeGnss } from './lib/gnss';
-import { ProjectSetup } from './components/ProjectSetup';
+import { NewProjectDraft, ProjectSetup } from './components/ProjectSetup';
 import { FieldCapture } from './components/FieldCapture';
 import { MapAndGeometry } from './components/MapAndGeometry';
 import { ExportPanel } from './components/ExportPanel';
@@ -15,53 +15,24 @@ import { HelpManualModal } from './components/HelpManualModal';
 
 type TabId = 'project' | 'capture' | 'map_adjust' | 'export';
 
-function createBlankProject(): GeoProject {
-  const today = new Date().toISOString().slice(0, 10);
-  const shortName = 'Nuevo_Proyecto';
-  const areaCode = 'EG';
-  const now = new Date().toISOString();
-  return {
-    id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    appVersion: APP_VERSION,
-    date: today,
-    areaCode,
-    shortName,
-    projectKey: buildProjectKey(today, areaCode, shortName),
-    gpsResponsible: '',
-    equipmentOperator: '',
-    equipmentType: 'AIDU ADMT 500AX-16D (TEMFN)',
-    deviceLabel: Capacitor.isNativePlatform() ? 'Android Campo' : 'Móvil / Web',
-    createdAt: now,
-    updatedAt: now,
-    lines: [],
-    sevs: [],
-    observations: [],
-    referenceLayers: [],
-  };
-}
-
-function projectHasData(p: GeoProject | undefined): boolean {
-  if (!p) return false;
-  return p.lines.length > 0 || p.sevs.length > 0 || p.observations.length > 0 || Boolean(p.gpsResponsible.trim());
-}
-
 export default function App() {
   const [projects, setProjects] = useState<GeoProject[]>(() => {
     try {
       const cached = localStorage.getItem('prg_geocampo_projects_fallback');
       if (cached) {
         const parsed = JSON.parse(cached) as GeoProject[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {
       // ignore storage errors
     }
-    return [createBlankProject()];
+    return [];
   });
   const [activeId, setActiveId] = useState<string | null>(() => projects[0]?.id || null);
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
-  // Smart coherent start: Step 1 (Proyecto) for fresh projects; Step 2 (Captura) when resuming active field work
-  const [tab, setTab] = useState<TabId>(() => (projectHasData(projects[0]) ? 'capture' : 'project'));
+  // Always open on Step 1 (Proyecto) so the user explicitly confirms which project is active
+  const [tab, setTab] = useState<TabId>('project');
+  const [tabNotice, setTabNotice] = useState<string>('');
   const [satModalOpen, setSatModalOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
 
@@ -75,23 +46,16 @@ export default function App() {
     source: Capacitor.isNativePlatform() ? 'android-native' : 'web-fallback',
   });
 
-  // Load saved projects from IndexedDB on boot (non-blocking)
+  // Hydrate saved projects from IndexedDB without auto-creating ghost projects or switching tabs
   useEffect(() => {
     listProjects()
       .then((list) => {
         if (list.length > 0) {
           setProjects(list);
           setActiveId((prev) => (prev && list.some((p) => p.id === prev) ? prev : list[0].id));
-          if (projectHasData(list[0])) {
-            setTab((cur) => (cur === 'project' ? 'capture' : cur));
-          }
-        } else if (projects[0]) {
-          saveProject(projects[0]).catch(() => {});
         }
       })
-      .catch(() => {
-        // Keep in-memory / localStorage project
-      });
+      .catch(() => {});
   }, []);
 
   // Start GNSS telemetry and live GPS watch
@@ -166,8 +130,26 @@ export default function App() {
     saveProject(updated).catch(() => {});
   };
 
-  const handleCreateProject = () => {
-    const fresh = createBlankProject();
+  const handleCreateConfirmedProject = (draft: NewProjectDraft) => {
+    const now = new Date().toISOString();
+    const fresh: GeoProject = {
+      id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      appVersion: APP_VERSION,
+      date: draft.date,
+      areaCode: draft.areaCode,
+      shortName: draft.shortName,
+      projectKey: buildProjectKey(draft.date, draft.areaCode, draft.shortName),
+      gpsResponsible: draft.gpsResponsible,
+      equipmentOperator: draft.equipmentOperator,
+      equipmentType: draft.equipmentType,
+      deviceLabel: draft.deviceLabel || (Capacitor.isNativePlatform() ? 'Android Campo' : 'Móvil / Web'),
+      createdAt: now,
+      updatedAt: now,
+      lines: [],
+      sevs: [],
+      observations: [],
+      referenceLayers: [],
+    };
     setProjects((prev) => {
       const next = [fresh, ...prev];
       persistFallback(next);
@@ -175,7 +157,7 @@ export default function App() {
     });
     setActiveId(fresh.id);
     setActiveLineId(null);
-    setTab('project');
+    setTabNotice('');
     saveProject(fresh).catch(() => {});
   };
 
@@ -187,6 +169,7 @@ export default function App() {
     if (activeId === id) {
       setActiveId(remaining[0]?.id || null);
       setActiveLineId(null);
+      if (remaining.length === 0) setTab('project');
     }
   };
 
@@ -199,16 +182,19 @@ export default function App() {
     persistFallback(next);
     setActiveId(imported.id);
     setActiveLineId(null);
+    setTabNotice('');
     saveProject(imported).catch(() => {});
   };
 
-  if (!activeProject) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F6F4EF] text-sm font-bold text-[#4D7F34]">
-        Cargando P&amp;RG GeoCampo...
-      </div>
-    );
-  }
+  const navigateTab = (target: TabId) => {
+    if (target !== 'project' && !activeProject) {
+      setTabNotice('Primero crea y guarda un proyecto (o abre un archivo .prgproj) para iniciar la captura.');
+      setTab('project');
+      return;
+    }
+    setTabNotice('');
+    setTab(target);
+  };
 
   const navItems: { id: TabId; step: string; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'project', step: '1', label: 'Proyecto', icon: FolderKanban },
@@ -262,10 +248,14 @@ export default function App() {
           </div>
 
           <div className="flex items-center justify-between text-[10px] font-mono text-[#575756] bg-[#F6F4EF] rounded-md px-2 py-0.5">
-            <span className="truncate font-semibold text-[#2B2D2A]">{activeProject.projectKey}</span>
-            <span className="shrink-0 ml-2 text-[#4D7F34] font-bold">
-              {activeProject.lines.length}T · {activeProject.sevs.length}S · {activeProject.observations.length}O
+            <span className="truncate font-semibold text-[#2B2D2A]">
+              {activeProject ? activeProject.projectKey : 'Sin proyecto activo — crea o abre uno'}
             </span>
+            {activeProject && (
+              <span className="shrink-0 ml-2 text-[#4D7F34] font-bold">
+                {activeProject.lines.length}T · {activeProject.sevs.length}S · {activeProject.observations.length}O
+              </span>
+            )}
           </div>
         </div>
       </header>
@@ -279,16 +269,18 @@ export default function App() {
             onSelectProject={(p) => {
               setActiveId(p.id);
               setActiveLineId(null);
+              setTabNotice('');
             }}
             onUpdateProject={handleUpdateProject}
-            onCreateProject={handleCreateProject}
+            onCreateConfirmedProject={handleCreateConfirmedProject}
             onDeleteProject={handleDeleteProject}
             onImportProject={handleImportProject}
-            onContinueToCapture={() => setTab('capture')}
+            onContinueToCapture={() => navigateTab('capture')}
+            notice={tabNotice}
           />
         )}
 
-        {tab === 'capture' && (
+        {tab === 'capture' && activeProject && (
           <FieldCapture
             project={activeProject}
             activeLineId={activeLineId}
@@ -297,44 +289,49 @@ export default function App() {
             gnss={gnss}
             liveAccuracy={livePos?.accuracy ?? null}
             onOpenSatModal={() => setSatModalOpen(true)}
-            onGoToMapAdjust={() => setTab('map_adjust')}
+            onGoToMapAdjust={() => navigateTab('map_adjust')}
           />
         )}
 
-        {tab === 'map_adjust' && (
+        {tab === 'map_adjust' && activeProject && (
           <MapAndGeometry
             project={activeProject}
             activeLineId={activeLineId}
             onSelectLine={setActiveLineId}
             onUpdateProject={handleUpdateProject}
             livePos={livePos}
-            onGoToExport={() => setTab('export')}
-            onGoToCapture={() => setTab('capture')}
+            onGoToExport={() => navigateTab('export')}
+            onGoToCapture={() => navigateTab('capture')}
           />
         )}
 
-        {tab === 'export' && (
+        {tab === 'export' && activeProject && (
           <ExportPanel
             project={activeProject}
-            onJumpToProject={() => setTab('project')}
-            onJumpToCapture={() => setTab('capture')}
+            onJumpToProject={() => navigateTab('project')}
+            onJumpToCapture={() => navigateTab('capture')}
           />
         )}
       </main>
 
-      {/* Coherent 4-Step Bottom Navigation Bar */}
+      {/* 4-Step Bottom Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 z-[600] bg-white border-t border-[#C7A07C]/50 shadow-lg safe-bottom">
         <div className="max-w-3xl mx-auto grid grid-cols-4">
           {navItems.map((it) => {
             const Icon = it.icon;
             const active = tab === it.id;
+            const locked = it.id !== 'project' && !activeProject;
             return (
               <button
                 key={it.id}
                 type="button"
-                onClick={() => setTab(it.id)}
+                onClick={() => navigateTab(it.id)}
                 className={`py-2 flex flex-col items-center justify-center gap-0.5 transition ${
-                  active ? 'text-[#4D7F34] font-extrabold' : 'text-[#575756] font-medium'
+                  active
+                    ? 'text-[#4D7F34] font-extrabold'
+                    : locked
+                      ? 'text-stone-300 font-medium'
+                      : 'text-[#575756] font-medium'
                 }`}
               >
                 <div className={`px-3 py-1 rounded-full flex items-center gap-1 ${active ? 'bg-[#4D7F34]/15' : ''}`}>
