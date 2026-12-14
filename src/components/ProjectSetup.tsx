@@ -81,6 +81,7 @@ export const ProjectSetup: React.FC<Props> = ({
       setCreating(true);
       setEditDraft(null);
     } else {
+      setCreating(false);
       setEditDraft({
         date: activeProject.date,
         areaCode: activeProject.areaCode,

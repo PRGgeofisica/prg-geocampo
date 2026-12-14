@@ -194,7 +194,7 @@ export const GeometryPanel: React.FC<Props> = ({
   };
 
   return (
-    <div className="p-3.5 pb-24 space-y-3.5 max-w-2xl mx-auto">
+    <div className="w-full min-w-0 p-3.5 pb-24 space-y-3.5 max-w-2xl mx-auto">
       {/* Line Selector */}
       <div className="flex gap-1.5 overflow-x-auto pb-1">
         {project.lines.map((l) => (

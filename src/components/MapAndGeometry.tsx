@@ -29,7 +29,7 @@ export const MapAndGeometry: React.FC<Props> = ({
   const [viewMode, setViewMode] = useState<ViewMode>(hasLines ? 'split' : 'map');
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col w-full min-w-0 overflow-x-hidden">
       {/* Unified Step 3 Sub-Navigation */}
       <div className="bg-white border-b border-[#C7A07C]/45 px-3 py-1.5 flex items-center justify-between gap-2 sticky top-0 z-[500]">
         <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#4D7F34] shrink-0">
