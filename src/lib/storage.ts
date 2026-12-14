@@ -24,20 +24,89 @@ function getDb(): Promise<IDBPDatabase> {
   return dbPromise;
 }
 
+/**
+ * Backward-compatible normalizer ensuring projects saved by any earlier version
+ * (v1.0.0+) always hydrate cleanly with all fields intact after an update.
+ */
+export function normalizeProject(raw: Partial<GeoProject> & { id: string }): GeoProject {
+  const now = new Date().toISOString();
+  const lines = Array.isArray(raw.lines)
+    ? raw.lines.map((l) => ({
+        ...l,
+        temfnMode: l.temfnMode || 'electrodes',
+        elevationMode: l.elevationMode || (l.smoothElevation ? 'linear' : 'raw'),
+        elevationOffset: typeof l.elevationOffset === 'number' ? l.elevationOffset : 0,
+        rawPoints: Array.isArray(l.rawPoints) ? l.rawPoints : [],
+        correctedPoints: Array.isArray(l.correctedPoints) ? l.correctedPoints : [],
+        photos: Array.isArray(l.photos) ? l.photos : [],
+        surfaceDetails: Array.isArray(l.surfaceDetails) ? l.surfaceDetails : [],
+      }))
+    : [];
+
+  return {
+    id: raw.id,
+    appVersion: raw.appVersion || 'v1.0.0',
+    date: raw.date || now.slice(0, 10),
+    areaCode: raw.areaCode || 'EG',
+    shortName: raw.shortName || 'Proyecto',
+    projectKey: raw.projectKey || raw.id,
+    gpsResponsible: raw.gpsResponsible || '',
+    equipmentOperator: raw.equipmentOperator || '',
+    equipmentType: raw.equipmentType || 'AIDU ADMT 500AX-16D (TEMFN)',
+    deviceLabel: raw.deviceLabel || 'Móvil Campo',
+    createdAt: raw.createdAt || now,
+    updatedAt: raw.updatedAt || raw.createdAt || now,
+    lines,
+    sevs: Array.isArray(raw.sevs) ? raw.sevs : [],
+    observations: Array.isArray(raw.observations) ? raw.observations : [],
+    referenceLayers: Array.isArray(raw.referenceLayers) ? raw.referenceLayers : [],
+    offlineTileBounds: raw.offlineTileBounds,
+  };
+}
+
+/**
+ * Safely merges IndexedDB projects (which include photos) with localStorage fallback
+ * so no project is ever dropped across app updates or storage hiccups.
+ */
+export function reconcileProjectLists(idbList: GeoProject[], fallbackList: GeoProject[]): GeoProject[] {
+  const map = new Map<string, GeoProject>();
+  for (const p of fallbackList) {
+    if (p && p.id) map.set(p.id, normalizeProject(p));
+  }
+  for (const p of idbList) {
+    if (!p || !p.id) continue;
+    const norm = normalizeProject(p);
+    const existing = map.get(norm.id);
+    if (!existing) {
+      map.set(norm.id, norm);
+    } else {
+      // Prefer IndexedDB record when timestamps are equal or newer (IndexedDB preserves photos)
+      const idbTs = norm.updatedAt || '';
+      const fbTs = existing.updatedAt || '';
+      map.set(norm.id, idbTs >= fbTs ? norm : existing);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+}
+
 export async function listProjects(): Promise<GeoProject[]> {
   const db = await getDb();
   const all = (await db.getAll('projects')) as GeoProject[];
-  return all.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  return all
+    .filter((p) => Boolean(p && p.id))
+    .map((p) => normalizeProject(p))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 
 export async function getProject(id: string): Promise<GeoProject | undefined> {
   const db = await getDb();
-  return db.get('projects', id);
+  const found = (await db.get('projects', id)) as GeoProject | undefined;
+  return found ? normalizeProject(found) : undefined;
 }
 
 export async function saveProject(project: GeoProject): Promise<void> {
   const db = await getDb();
-  const updated: GeoProject = { ...project, updatedAt: new Date().toISOString() };
+  const updated: GeoProject = { ...normalizeProject(project), updatedAt: new Date().toISOString() };
   await db.put('projects', updated);
 }
 

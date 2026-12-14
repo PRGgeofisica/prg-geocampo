@@ -195,7 +195,27 @@ export const ProjectSetup: React.FC<Props> = ({
     : `${createDraft.date.replace(/[^0-9]/g, '').slice(0, 6) || 'AAAAMM'}_PRG-${createDraft.areaCode}_...`;
 
   return (
-    <div className="p-3.5 pb-24 space-y-4 max-w-2xl mx-auto">
+    <div className="p-3.5 pb-24 space-y-3.5 max-w-2xl mx-auto">
+      {/* Compact 4-step visual guide so the workflow is self-explanatory */}
+      <div className="bg-white rounded-xl px-2.5 py-2 border border-[#C7A07C]/45 grid grid-cols-4 gap-1 text-center">
+        {[
+          { n: '1', t: 'Proyecto', active: true },
+          { n: '2', t: 'Captura', active: false },
+          { n: '3', t: 'Mapa/Ajuste', active: false },
+          { n: '4', t: 'Exportar', active: false },
+        ].map((s) => (
+          <div
+            key={s.n}
+            className={`rounded-lg py-1 px-1 text-[10px] font-bold flex items-center justify-center gap-1 ${
+              s.active ? 'bg-[#4D7F34] text-white' : 'bg-[#F6F4EF] text-[#575756]'
+            }`}
+          >
+            <span className={`font-mono ${s.active ? 'text-white' : 'text-[#914824]'}`}>{s.n}.</span>
+            <span className="truncate">{s.t}</span>
+          </div>
+        ))}
+      </div>
+
       {notice && (
         <div className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
           {notice}

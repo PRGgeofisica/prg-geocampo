@@ -1,4 +1,5 @@
-export const APP_VERSION = 'v1.4.0';
+export const APP_VERSION = 'v1.5.0';
+export const APP_VERSION_CODE = 6;
 
 export interface AreaDef {
   code: string;

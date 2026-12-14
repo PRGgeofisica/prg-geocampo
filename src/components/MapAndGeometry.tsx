@@ -25,8 +25,8 @@ export const MapAndGeometry: React.FC<Props> = ({
   onGoToExport,
   onGoToCapture,
 }) => {
-  const hasLines = project.lines.length > 0;
-  const [viewMode, setViewMode] = useState<ViewMode>(hasLines ? 'split' : 'map');
+  // Always open Step 3 in Dividida (Map + Adjustment) by default
+  const [viewMode, setViewMode] = useState<ViewMode>('split');
 
   return (
     <div className="flex flex-col w-full min-w-0 overflow-x-hidden">

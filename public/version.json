@@ -1,0 +1,7 @@
+{
+  "version": "v1.5.0",
+  "versionCode": 6,
+  "apkUrl": "https://prggeofisica.github.io/prg-geocampo/PRG_GeoCampo_ACTUAL.apk",
+  "webUrl": "https://prggeofisica.github.io/prg-geocampo/",
+  "notes": "Vista dividida por defecto en Paso 3, botones claros sin necesidad de manual, actualización automática y protección de proyectos guardados."
+}

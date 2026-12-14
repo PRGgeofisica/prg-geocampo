@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
-import { FolderKanban, Crosshair, Map as MapIcon, Share2, Satellite, BookOpen } from 'lucide-react';
+import { FolderKanban, Crosshair, Map as MapIcon, Share2, Satellite, BookOpen, Download, X, Share } from 'lucide-react';
 import { APP_VERSION, GeoProject, GnssSnapshot } from './types';
 import { buildProjectKey } from './lib/geodesy';
-import { deleteProject, listProjects, saveProject } from './lib/storage';
+import { deleteProject, listProjects, normalizeProject, reconcileProjectLists, saveProject } from './lib/storage';
 import { getGnssSnapshot, startNativeGnss } from './lib/gnss';
+import { checkForAppUpdate, isIosSafariNotInstalled, RemoteVersionInfo } from './lib/updater';
 import { NewProjectDraft, ProjectSetup } from './components/ProjectSetup';
 import { FieldCapture } from './components/FieldCapture';
 import { MapAndGeometry } from './components/MapAndGeometry';
@@ -15,19 +16,23 @@ import { HelpManualModal } from './components/HelpManualModal';
 
 type TabId = 'project' | 'capture' | 'map_adjust' | 'export';
 
-export default function App() {
-  const [projects, setProjects] = useState<GeoProject[]>(() => {
-    try {
-      const cached = localStorage.getItem('prg_geocampo_projects_fallback');
-      if (cached) {
-        const parsed = JSON.parse(cached) as GeoProject[];
-        if (Array.isArray(parsed)) return parsed;
+function loadFallbackProjects(): GeoProject[] {
+  try {
+    const cached = localStorage.getItem('prg_geocampo_projects_fallback');
+    if (cached) {
+      const parsed = JSON.parse(cached) as GeoProject[];
+      if (Array.isArray(parsed)) {
+        return parsed.filter((p) => Boolean(p && p.id)).map((p) => normalizeProject(p));
       }
-    } catch {
-      // ignore storage errors
     }
-    return [];
-  });
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+export default function App() {
+  const [projects, setProjects] = useState<GeoProject[]>(() => loadFallbackProjects());
   const [activeId, setActiveId] = useState<string | null>(() => projects[0]?.id || null);
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
   // Always open on Step 1 (Proyecto) so the user explicitly confirms which project is active
@@ -35,6 +40,14 @@ export default function App() {
   const [tabNotice, setTabNotice] = useState<string>('');
   const [satModalOpen, setSatModalOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<RemoteVersionInfo | null>(null);
+  const [showIosInstallHint, setShowIosInstallHint] = useState<boolean>(() => {
+    try {
+      return isIosSafariNotInstalled() && !sessionStorage.getItem('prg_ios_hint_dismissed');
+    } catch {
+      return false;
+    }
+  });
 
   const [livePos, setLivePos] = useState<{ lat: number; lon: number; accuracy: number } | null>(null);
   const [gnss, setGnss] = useState<GnssSnapshot>({
@@ -46,16 +59,38 @@ export default function App() {
     source: Capacitor.isNativePlatform() ? 'android-native' : 'web-fallback',
   });
 
-  // Hydrate saved projects from IndexedDB without auto-creating ghost projects or switching tabs
+  // Hydrate and safely reconcile IndexedDB + localStorage fallback so zero projects are ever lost across updates
   useEffect(() => {
     listProjects()
-      .then((list) => {
-        if (list.length > 0) {
-          setProjects(list);
-          setActiveId((prev) => (prev && list.some((p) => p.id === prev) ? prev : list[0].id));
+      .then((idbList) => {
+        const fbList = loadFallbackProjects();
+        const unified = reconcileProjectLists(idbList, fbList);
+        if (unified.length > 0) {
+          setProjects(unified);
+          setActiveId((prev) => (prev && unified.some((p) => p.id === prev) ? prev : unified[0].id));
+          // Ensure any project that only existed in fallback is backed up into IndexedDB too
+          const idbIds = new Set(idbList.map((p) => p.id));
+          unified.forEach((p) => {
+            if (!idbIds.has(p.id)) saveProject(p).catch(() => {});
+          });
         }
       })
       .catch(() => {});
+  }, []);
+
+  // Automatic silent update check (when internet is available)
+  useEffect(() => {
+    const runCheck = () => {
+      checkForAppUpdate().then((info) => {
+        if (info) setAvailableUpdate(info);
+      });
+    };
+    runCheck();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
   // Start GNSS telemetry and live GPS watch
@@ -259,6 +294,75 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Automatic Update Available Banner (never deletes saved projects) */}
+      {availableUpdate && (
+        <div className="bg-[#3b6327] text-white px-3 py-2 text-xs shadow-sm">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Download className="w-4 h-4 shrink-0" />
+              <span className="font-semibold truncate">
+                Nueva versión {availableUpdate.version} disponible (tus proyectos se conservan)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {Capacitor.isNativePlatform() ? (
+                <a
+                  href={availableUpdate.apkUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-lg bg-white text-[#3b6327] font-extrabold text-[11px]"
+                >
+                  Actualizar
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="px-2.5 py-1 rounded-lg bg-white text-[#3b6327] font-extrabold text-[11px]"
+                >
+                  Actualizar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setAvailableUpdate(null)}
+                className="p-1 rounded hover:bg-white/15"
+                title="Cerrar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle iPhone Safari Install Hint (hidden once added to home screen) */}
+      {showIosInstallHint && !Capacitor.isNativePlatform() && (
+        <div className="bg-[#f7f1ea] border-b border-[#C7A07C]/60 px-3 py-1.5 text-[11px] text-[#2B2D2A]">
+          <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Share className="w-3.5 h-3.5 text-[#914824] shrink-0" />
+              <span>
+                Para instalar en iPhone: toca <b>Compartir</b> y elige <b>«Agregar a pantalla de inicio»</b>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowIosInstallHint(false);
+                try {
+                  sessionStorage.setItem('prg_ios_hint_dismissed', '1');
+                } catch {}
+              }}
+              className="p-1 text-[#575756]"
+              title="Ocultar"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Active Screen */}
       <main className="flex-1 overflow-y-auto">

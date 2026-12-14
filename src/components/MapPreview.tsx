@@ -502,7 +502,7 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject,
             </button>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap">
             <button
               type="button"
               onClick={() => setShowRaw((v) => !v)}
@@ -520,9 +520,9 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject,
                   ? 'bg-[#4D7F34] text-white border-[#4D7F34]'
                   : 'bg-white text-[#575756] border-stone-300'
               }`}
-              title="Al acercar el zoom (≥18) se despliegan automáticamente E-n / P-n"
+              title="Mostrar etiquetas E-n / P-n en el mapa"
             >
-              E-n/P-n
+              Etiquetas
             </button>
             <button
               type="button"
@@ -530,10 +530,10 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject,
                 setShowDownloadDrawer((v) => !v);
                 setShowLayersDrawer(false);
               }}
-              className="p-1.5 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#4D7F34]"
+              className="px-2 py-1 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#4D7F34] text-[11px] font-bold flex items-center gap-1"
               title="Descargar mapa de esta zona"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5" /> Descargar
             </button>
             <button
               type="button"
@@ -541,10 +541,10 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject,
                 setShowLayersDrawer((v) => !v);
                 setShowDownloadDrawer(false);
               }}
-              className="p-1.5 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#914824]"
-              title="Capas de referencia (KML/GeoJSON/GPX)"
+              className="px-2 py-1 rounded-lg bg-[#f7f1ea] border border-[#C7A07C] text-[#914824] text-[11px] font-bold flex items-center gap-1"
+              title="Cargar polígonos o líneas (KML/KMZ/GeoJSON/GPX)"
             >
-              <Layers className="w-4 h-4" />
+              <Layers className="w-3.5 h-3.5" /> Capas KML
             </button>
           </div>
         </div>
