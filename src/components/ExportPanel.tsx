@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Globe, Share2, Package, CheckSquare, Square, Wifi, Bluetooth } from 'lucide-react';
+import { FileSpreadsheet, Globe, Share2, Package, CheckSquare, Square, Wifi, Bluetooth, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { GeoProject } from '../types';
 import { generateExcelBlob, generateKmlBlob, generateKmzBlob, shareOrDownloadFile, shareViaBluetooth } from '../lib/exporters';
 import { exportProjectPackage } from '../lib/storage';
 
 interface Props {
   project: GeoProject;
+  onJumpToProject?: () => void;
+  onJumpToCapture?: () => void;
 }
 
 function fmtBytes(bytes: number): string {
@@ -13,7 +15,7 @@ function fmtBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export const ExportPanel: React.FC<Props> = ({ project }) => {
+export const ExportPanel: React.FC<Props> = ({ project, onJumpToProject, onJumpToCapture }) => {
   const [selExcel, setSelExcel] = useState(true);
   const [selKmz, setSelKmz] = useState(true);
   const [selKmlCorr, setSelKmlCorr] = useState(false);
@@ -158,13 +160,55 @@ export const ExportPanel: React.FC<Props> = ({ project }) => {
     },
   ];
 
+  const missingResponsible = !project.gpsResponsible.trim();
+  const openLinesCount = project.lines.filter((l) => l.status !== 'completado').length;
+  const totalElements = project.lines.length + project.sevs.length + project.observations.length;
+
   return (
     <div className="p-3.5 pb-24 space-y-3.5 max-w-2xl mx-auto">
       <div className="bg-white rounded-2xl p-4 border border-[#C7A07C]/50 shadow-sm space-y-2">
-        <div className="text-[11px] font-bold uppercase text-[#914824]">Proyecto listo para compartir</div>
+        <div className="text-[11px] font-bold uppercase text-[#914824]">Paso 4 · Revisar y Exportar</div>
         <div className="font-mono font-extrabold text-sm text-[#4D7F34] break-all">{project.projectKey}</div>
         <div className="text-xs text-[#575756]">
           {project.lines.length} tendido(s) · {project.sevs.length} SEV · {project.observations.length} observación(es) · {stats.photoCount} foto(s)
+        </div>
+
+        {/* Pre-export quick quality checklist */}
+        <div className="pt-2 border-t border-stone-100 space-y-1 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              {missingResponsible ? (
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#4D7F34]" />
+              )}
+              {missingResponsible ? 'Falta capturar Responsable de GPS' : `Responsable GPS: ${project.gpsResponsible}`}
+            </span>
+            {missingResponsible && onJumpToProject && (
+              <button type="button" onClick={onJumpToProject} className="text-[11px] font-bold text-[#914824] underline">
+                Completar
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5">
+              {totalElements === 0 || openLinesCount > 0 ? (
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#4D7F34]" />
+              )}
+              {totalElements === 0
+                ? 'Aún no hay elementos capturados'
+                : openLinesCount > 0
+                  ? `${openLinesCount} tendido(s) aún en curso (sin ficha de cierre)`
+                  : 'Todos los tendidos con ficha cerrada'}
+            </span>
+            {(totalElements === 0 || openLinesCount > 0) && onJumpToCapture && (
+              <button type="button" onClick={onJumpToCapture} className="text-[11px] font-bold text-[#914824] underline">
+                Revisar
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

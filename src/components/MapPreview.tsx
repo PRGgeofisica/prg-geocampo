@@ -32,6 +32,7 @@ interface Props {
   project: GeoProject;
   livePos: { lat: number; lon: number; accuracy: number } | null;
   onUpdateProject: (p: GeoProject) => void;
+  compactHeight?: boolean;
 }
 
 type BasemapMode = 'online' | 'cached' | 'blank';
@@ -76,7 +77,7 @@ function createCachedTileLayer(provider: MapProvider): L.GridLayer {
   });
 }
 
-export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject }) => {
+export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject, compactHeight = false }) => {
   const mapElRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const baseLayerRef = useRef<L.Layer | null>(null);
@@ -454,8 +455,19 @@ export const MapPreview: React.FC<Props> = ({ project, livePos, onUpdateProject 
   // Expose tileUrlFor sanity check to avoid unused import lint
   void tileUrlFor;
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      mapRef.current?.invalidateSize();
+    }, 120);
+    return () => clearTimeout(t);
+  }, [compactHeight]);
+
   return (
-    <div className="relative w-full h-[calc(100vh-132px)] flex flex-col">
+    <div
+      className={`relative w-full flex flex-col ${
+        compactHeight ? 'h-[42vh] min-h-[250px] border-b-2 border-[#4D7F34]' : 'h-[calc(100vh-172px)]'
+      }`}
+    >
       {/* Top Floating Controls */}
       <div className="bg-white/95 backdrop-blur border-b border-[#C7A07C]/40 px-2.5 py-1.5 space-y-1.5 z-[400]">
         <div className="flex flex-wrap items-center justify-between gap-1.5">

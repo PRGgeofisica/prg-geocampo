@@ -18,14 +18,13 @@ interface Section {
 const MANUAL_SECTIONS: Section[] = [
   {
     id: 'flujo',
-    title: '1. Flujo rápido de trabajo en campo',
+    title: '1. Flujo de trabajo en 4 pasos',
     tag: 'Inicio',
     bullets: [
-      'Proyecto: ingresa la Fecha (obligatoria), selecciona el Área de P&RG, el equipo geofísico y el Responsable de GPS. El nombre corto puede editarse después en campo.',
-      'Mapa previo (antes de salir): en la pestaña Mapa, ubica la zona de estudio y pulsa Descargar para guardar las imágenes satelitales o topográficas en el teléfono.',
-      'Captura: agrega un Tendido (TEMFN, TRE, Sísmica o GPR), un SEV o una Observación Geológica / Pozo. Captura los puntos con el botón verde.',
-      'Cierre del tendido: al terminar el último sensor, toca «Condiciones / Finalizar» para registrar sustrato (suelo/roca/pavimento), interferencias EM y fotografías.',
-      'Ajuste y Exportación: revisa la línea corregida en Mapa/Ajuste y exporta el Excel, KMZ unificado o paquete .prgproj por OneDrive, Slack o Drive.',
+      'Paso 1 (Proyecto): llena Fecha (obligatoria), Área de P&RG, equipo geofísico y Responsable de GPS, y pulsa «Continuar a Paso 2».',
+      'Paso 2 (Captura): crea un Tendido (TEMFN, TRE, Sísmica o GPR), SEV u Observación; captura puntos y cierra el tendido con sus condiciones y fotos.',
+      'Paso 3 (Mapa y Ajuste): en una sola pantalla dividida ves el mapa en vivo (Satélite / Curvas / Relieve) junto con los controles de azimut, brújula, elevación Z y perfil de desnivel.',
+      'Paso 4 (Exportar): verifica el resumen de calidad y comparte Excel, KMZ, KML o .prgproj por OneDrive, Slack, Drive o Bluetooth.',
     ],
   },
   {

@@ -1,15 +1,8 @@
 import { CorrectedPoint, LineIntersection, RawPoint, SurveyLine } from '../types';
 import { azimuthToCardinal, formatChainage, formatDms, utmToLatLon, utmToMgrs } from './geodesy';
 
-function computeWeightedPCA(pts: RawPoint[], weightBySat: boolean): { meanE: number; meanN: number; azDeg: number } {
+function runPcaPass(pts: RawPoint[], weights: number[]): { meanE: number; meanN: number; azDeg: number; ux: number; uy: number } {
   const N = pts.length;
-  const weights = pts.map((p) => {
-    if (!weightBySat) return 1.0;
-    const acc = Math.max(1.5, p.accuracy || 6);
-    const hdop = Math.max(0.6, p.hdop || 1.2);
-    const satBoost = p.satellitesUsed ? Math.max(0.4, Math.min(2.0, p.satellitesUsed / 10)) : 1.0;
-    return satBoost / (acc * acc * hdop);
-  });
   const sumW = weights.reduce((a, b) => a + b, 0) || 1;
   const meanE = pts.reduce((s, p, i) => s + p.utmE * weights[i], 0) / sumW;
   const meanN = pts.reduce((s, p, i) => s + p.utmN * weights[i], 0) / sumW;
@@ -39,7 +32,83 @@ function computeWeightedPCA(pts: RawPoint[], weightBySat: boolean): { meanE: num
     }
   }
   const azDeg = ((Math.atan2(vx, vy) * 180) / Math.PI + 360) % 360;
-  return { meanE, meanN, azDeg };
+  const ux = Math.sin((azDeg * Math.PI) / 180);
+  const uy = Math.cos((azDeg * Math.PI) / 180);
+  return { meanE, meanN, azDeg, ux, uy };
+}
+
+function computeWeightedPCA(pts: RawPoint[], weightBySat: boolean): { meanE: number; meanN: number; azDeg: number } {
+  const baseWeights = pts.map((p) => {
+    if (!weightBySat) return 1.0;
+    const acc = Math.max(1.5, p.accuracy || 6);
+    const hdop = Math.max(0.6, p.hdop || 1.2);
+    const satBoost = p.satellitesUsed ? Math.max(0.4, Math.min(2.0, p.satellitesUsed / 10)) : 1.0;
+    return satBoost / (acc * acc * hdop);
+  });
+
+  const pass1 = runPcaPass(pts, baseWeights);
+  if (pts.length < 4) {
+    return { meanE: pass1.meanE, meanN: pass1.meanN, azDeg: pass1.azDeg };
+  }
+
+  // Pass 2: Robust Huber reweighting downweights mid-range GPS lateral outliers so they don't rotate the line
+  const huberDelta = 3.0; // meters
+  const robustWeights = pts.map((p, i) => {
+    const dx = p.utmE - pass1.meanE;
+    const dy = p.utmN - pass1.meanN;
+    const perpResidual = Math.abs(dx * pass1.uy - dy * pass1.ux);
+    const hFactor = perpResidual <= huberDelta ? 1.0 : huberDelta / perpResidual;
+    return baseWeights[i] * hFactor;
+  });
+
+  const pass2 = runPcaPass(pts, robustWeights);
+  return { meanE: pass2.meanE, meanN: pass2.meanN, azDeg: pass2.azDeg };
+}
+
+export function assessLineOrientationReliability(line: SurveyLine): {
+  level: 'alta' | 'media' | 'revisar_brujula';
+  avgAccuracy: number;
+  ratio: number;
+  message: string;
+} {
+  if (line.rawPoints.length === 0) {
+    return { level: 'alta', avgAccuracy: 0, ratio: 0, message: '' };
+  }
+  const avgAccuracy =
+    Math.round((line.rawPoints.reduce((s, p) => s + (p.accuracy || 6), 0) / line.rawPoints.length) * 10) / 10;
+  const totalLen = Math.max(1, (Math.max(2, line.correctedPoints.length) - 1) * (line.spacing || 2));
+  const ratio = avgAccuracy / totalLen;
+
+  if (line.correctionMode === 'anchor_azimuth') {
+    return {
+      level: 'alta',
+      avgAccuracy,
+      ratio,
+      message: 'Orientación fija por Azimut de Brújula (protegida contra dispersión GPS de celular gama media).',
+    };
+  }
+  if (avgAccuracy >= 7.5 || ratio >= 0.16) {
+    return {
+      level: 'revisar_brujula',
+      avgAccuracy,
+      ratio,
+      message: `Dispersión GPS alta (±${avgAccuracy} m) respecto a la longitud del tendido (${totalLen} m). En equipos de gama media esto puede girar la orientación; se recomienda fijar el rumbo con Brújula (Ancla + Azimut).`,
+    };
+  }
+  if (avgAccuracy >= 4.5 || ratio >= 0.08) {
+    return {
+      level: 'media',
+      avgAccuracy,
+      ratio,
+      message: `Precisión GPS moderada (±${avgAccuracy} m). Verifica en el mapa que el rumbo coincida con tu brújula de campo.`,
+    };
+  }
+  return {
+    level: 'alta',
+    avgAccuracy,
+    ratio,
+    message: `Buena geometría GNSS (±${avgAccuracy} m) para el ajuste del tendido.`,
+  };
 }
 
 function applyElevationCorrection(zs: number[], line: SurveyLine): number[] {
@@ -216,6 +285,15 @@ export function recomputeLineCorrection(line: SurveyLine): SurveyLine {
     const uy = Math.cos((mainAz * Math.PI) / 180);
 
     const anchor = orderedRaw[0];
+    let originE = anchor.utmE;
+    let originN = anchor.utmN;
+    if (line.correctionMode === 'anchor_azimuth' && orderedRaw.length >= 2 && orderedRaw.length === count) {
+      const { meanE, meanN } = computeWeightedPCA(orderedRaw, line.weightBySatellites);
+      const totalLen = (count - 1) * spacing;
+      originE = meanE - (totalLen / 2) * ux;
+      originN = meanN - (totalLen / 2) * uy;
+    }
+
     const zStart = anchor.elevation;
     const zEnd = orderedRaw.length >= 2 ? orderedRaw[orderedRaw.length - 1].elevation : zStart;
     const interpolated =
@@ -226,8 +304,8 @@ export function recomputeLineCorrection(line: SurveyLine): SurveyLine {
 
     for (let i = 0; i < count; i++) {
       coords.push({
-        E: anchor.utmE + i * spacing * ux,
-        N: anchor.utmN + i * spacing * uy,
+        E: originE + i * spacing * ux,
+        N: originN + i * spacing * uy,
         z: rawZs[i],
         isBreak: false,
         rawMatch: orderedRaw.length === count ? orderedRaw[i] : i === 0 ? orderedRaw[0] : i === count - 1 && orderedRaw.length >= 2 ? orderedRaw[orderedRaw.length - 1] : undefined,

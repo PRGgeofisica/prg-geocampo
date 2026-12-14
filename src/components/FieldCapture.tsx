@@ -13,6 +13,8 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronRight,
+  Compass,
+  ArrowRight,
 } from 'lucide-react';
 import {
   CaptureMode,
@@ -29,10 +31,11 @@ import {
 } from '../types';
 import { evaluateQuality, formatChainage, latLonToUtm } from '../lib/geodesy';
 import { recomputeLineCorrection } from '../lib/geometry';
-import { captureAveragedFix, captureSingleFix } from '../lib/gnss';
+import { captureAveragedFix, captureSingleFix, readCompassHeading } from '../lib/gnss';
 import { LineCloseModal } from './LineCloseModal';
 import { SevForm } from './SevForm';
 import { ObservationForm } from './ObservationForm';
+import { NumericInput } from './NumericInput';
 
 interface Props {
   project: GeoProject;
@@ -42,6 +45,7 @@ interface Props {
   gnss: GnssSnapshot;
   liveAccuracy: number | null;
   onOpenSatModal: () => void;
+  onGoToMapAdjust: () => void;
 }
 
 const LINE_KIND_META: Record<LineKind, { label: string; prefix: string; defaultSpacing: number; defaultCount: number }> = {
@@ -59,6 +63,7 @@ export const FieldCapture: React.FC<Props> = ({
   gnss,
   liveAccuracy,
   onOpenSatModal,
+  onGoToMapAdjust,
 }) => {
   const activeLine = project.lines.find((l) => l.id === activeLineId) || null;
 
@@ -221,10 +226,12 @@ export const FieldCapture: React.FC<Props> = ({
     try {
       const fix =
         avgSeconds > 1
-          ? await captureAveragedFix(avgSeconds, (rem, cnt) =>
-              setCaptureStatus(`Promediando señal... ${rem} s (${cnt} lecturas)`)
+          ? await captureAveragedFix(avgSeconds, (rem, cnt, acc) =>
+              setCaptureStatus(
+                `Promediando... ${rem} s (${cnt} lect.${acc !== undefined ? ` · ±${acc.toFixed(1)} m` : ''})`
+              )
             )
-          : { ...(await captureSingleFix()), samples: 1 };
+          : { ...(await captureSingleFix()), samples: 1, rejected: 0 };
 
       const forcedZone = activeLine.rawPoints[0]?.utmZone;
       const utm = latLonToUtm(fix.lat, fix.lon, forcedZone);
@@ -265,7 +272,8 @@ export const FieldCapture: React.FC<Props> = ({
       saveUpdatedLine(nextLine);
       setMarkBreak(false);
       setPointNote('');
-      setCaptureStatus(`✓ ${label} guardado (±${newPt.accuracy} m · ${newPt.qualityLabel})`);
+      const rejTxt = fix.rejected > 0 ? ` · ${fix.rejected} salto(s) filtrado(s)` : '';
+      setCaptureStatus(`✓ ${label} guardado (±${newPt.accuracy} m · ${newPt.qualityLabel}${rejTxt})`);
     } catch (e) {
       setCaptureStatus(`No se obtuvo señal GPS: ${(e as Error).message}`);
     } finally {
@@ -715,16 +723,16 @@ export const FieldCapture: React.FC<Props> = ({
                       <label className="text-[11px] font-bold text-[#575756] block mb-0.5">
                         Coef. Permitividad (εr)
                       </label>
-                      <input
-                        type="number"
-                        step="0.5"
-                        min="1"
-                        max="81"
+                      <NumericInput
                         value={newGprEr}
-                        onChange={(e) => {
-                          setNewGprEr(Math.max(1, Number(e.target.value) || 1));
+                        min={1}
+                        max={81}
+                        allowEmpty={true}
+                        onChange={(v) => {
+                          setNewGprEr(v ?? 1);
                           setNewGprMaterial('Personalizado');
                         }}
+                        placeholder="5.5"
                         className="w-full rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-sm font-mono font-bold"
                       />
                     </div>
@@ -809,23 +817,26 @@ export const FieldCapture: React.FC<Props> = ({
                   <div className="grid grid-cols-3 gap-2">
                     <div>
                       <label className="text-[11px] font-bold text-[#575756]">Apertura a (m)</label>
-                      <input
-                        type="number"
-                        step="0.5"
+                      <NumericInput
                         value={newSpacing}
-                        onChange={(e) => setNewSpacing(Number(e.target.value))}
-                        className="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-sm font-mono font-bold"
+                        min={0.1}
+                        allowEmpty={true}
+                        onChange={(v) => setNewSpacing(v ?? 0)}
+                        placeholder="2"
+                        className="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-sm font-mono font-bold bg-white"
                       />
                     </div>
                     <div>
                       <label className="text-[11px] font-bold text-[#575756]">
                         {newKind === 'temfn' && newTemfnMode === 'sensor' ? 'Núm. estaciones' : 'Núm. sensores'}
                       </label>
-                      <input
-                        type="number"
+                      <NumericInput
                         value={newCount}
-                        onChange={(e) => setNewCount(Number(e.target.value))}
-                        className="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-sm font-mono font-bold"
+                        min={2}
+                        allowEmpty={true}
+                        onChange={(v) => setNewCount(v !== undefined ? Math.round(v) : 0)}
+                        placeholder="16"
+                        className="w-full rounded-xl border border-stone-300 px-2.5 py-2 text-sm font-mono font-bold bg-white"
                       />
                     </div>
                     <div>
@@ -861,7 +872,7 @@ export const FieldCapture: React.FC<Props> = ({
                     <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-xs text-amber-900 flex items-start gap-2">
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                       <div>
-                        <span className="font-bold">Tendido corto ({plannedLength} m ≤ 50 m):</span> Se sugiere capturar solo 2 extremos o Ancla + Azimut para evitar dispersión del GPS entre electrodos cercanos. También puedes elegir punto por punto si lo prefieres.
+                        <span className="font-bold">Tendido corto ({plannedLength} m ≤ 50 m):</span> Se sugiere usar <b>Ancla + Azimut</b> (con brújula) o 2 extremos para evitar que la dispersión GPS gire el tendido.
                       </div>
                     </div>
                   )}
@@ -901,13 +912,29 @@ export const FieldCapture: React.FC<Props> = ({
 
                   {newCaptureMode === 'anchor_azimuth' && (
                     <div>
-                      <label className="text-[11px] font-bold text-[#575756]">Azimut de rumbo (° de brújula)</label>
-                      <input
-                        type="number"
-                        value={newManualAz}
-                        onChange={(e) => setNewManualAz(Number(e.target.value))}
-                        className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono"
-                      />
+                      <label className="text-[11px] font-bold text-[#575756] block mb-1">Azimut de rumbo (° de brújula)</label>
+                      <div className="flex gap-1.5">
+                        <NumericInput
+                          value={newManualAz}
+                          min={0}
+                          max={360}
+                          allowEmpty={true}
+                          onChange={(v) => setNewManualAz(v ?? 0)}
+                          placeholder="0 – 360"
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            readCompassHeading()
+                              .then((deg) => setNewManualAz(deg))
+                              .catch((e) => setCaptureStatus((e as Error).message))
+                          }
+                          className="shrink-0 px-3 py-2 rounded-xl bg-[#914824] text-white text-xs font-bold flex items-center gap-1"
+                        >
+                          <Compass className="w-4 h-4" /> Brújula
+                        </button>
+                      </div>
                     </div>
                   )}
                 </>
@@ -1057,6 +1084,17 @@ export const FieldCapture: React.FC<Props> = ({
               </div>
             )}
           </div>
+
+          {(project.lines.length > 0 || project.sevs.length > 0 || project.observations.length > 0) && (
+            <button
+              type="button"
+              onClick={onGoToMapAdjust}
+              className="w-full py-3.5 rounded-2xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
+            >
+              <span>Continuar a Paso 3: Ver Mapa y Ajustar</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
       )}
 

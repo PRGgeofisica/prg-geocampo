@@ -1,20 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
-import { FolderKanban, Crosshair, Map as MapIcon, Sliders, Share2, Satellite, BookOpen } from 'lucide-react';
+import { FolderKanban, Crosshair, Map as MapIcon, Share2, Satellite, BookOpen } from 'lucide-react';
 import { APP_VERSION, GeoProject, GnssSnapshot } from './types';
 import { buildProjectKey } from './lib/geodesy';
 import { deleteProject, listProjects, saveProject } from './lib/storage';
 import { getGnssSnapshot, startNativeGnss } from './lib/gnss';
 import { ProjectSetup } from './components/ProjectSetup';
 import { FieldCapture } from './components/FieldCapture';
-import { MapPreview } from './components/MapPreview';
-import { GeometryPanel } from './components/GeometryPanel';
+import { MapAndGeometry } from './components/MapAndGeometry';
 import { ExportPanel } from './components/ExportPanel';
 import { SatelliteModal } from './components/SatelliteModal';
 import { HelpManualModal } from './components/HelpManualModal';
 
-type TabId = 'project' | 'capture' | 'map' | 'geometry' | 'export';
+type TabId = 'project' | 'capture' | 'map_adjust' | 'export';
 
 function createBlankProject(): GeoProject {
   const today = new Date().toISOString().slice(0, 10);
@@ -41,6 +40,11 @@ function createBlankProject(): GeoProject {
   };
 }
 
+function projectHasData(p: GeoProject | undefined): boolean {
+  if (!p) return false;
+  return p.lines.length > 0 || p.sevs.length > 0 || p.observations.length > 0 || Boolean(p.gpsResponsible.trim());
+}
+
 export default function App() {
   const [projects, setProjects] = useState<GeoProject[]>(() => {
     try {
@@ -56,7 +60,8 @@ export default function App() {
   });
   const [activeId, setActiveId] = useState<string | null>(() => projects[0]?.id || null);
   const [activeLineId, setActiveLineId] = useState<string | null>(null);
-  const [tab, setTab] = useState<TabId>('capture');
+  // Smart coherent start: Step 1 (Proyecto) for fresh projects; Step 2 (Captura) when resuming active field work
+  const [tab, setTab] = useState<TabId>(() => (projectHasData(projects[0]) ? 'capture' : 'project'));
   const [satModalOpen, setSatModalOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
 
@@ -77,6 +82,9 @@ export default function App() {
         if (list.length > 0) {
           setProjects(list);
           setActiveId((prev) => (prev && list.some((p) => p.id === prev) ? prev : list[0].id));
+          if (projectHasData(list[0])) {
+            setTab((cur) => (cur === 'project' ? 'capture' : cur));
+          }
         } else if (projects[0]) {
           saveProject(projects[0]).catch(() => {});
         }
@@ -137,7 +145,6 @@ export default function App() {
 
   const persistFallback = (list: GeoProject[]) => {
     try {
-      // Save lightweight copy without heavy base64 photos so localStorage never hits quota
       const lite = list.map((p) => ({
         ...p,
         lines: p.lines.map((l) => ({ ...l, photos: [] })),
@@ -168,6 +175,7 @@ export default function App() {
     });
     setActiveId(fresh.id);
     setActiveLineId(null);
+    setTab('project');
     saveProject(fresh).catch(() => {});
   };
 
@@ -202,12 +210,11 @@ export default function App() {
     );
   }
 
-  const navItems: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'project', label: 'Proyecto', icon: FolderKanban },
-    { id: 'capture', label: 'Captura', icon: Crosshair },
-    { id: 'map', label: 'Mapa', icon: MapIcon },
-    { id: 'geometry', label: 'Ajuste', icon: Sliders },
-    { id: 'export', label: 'Exportar', icon: Share2 },
+  const navItems: { id: TabId; step: string; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'project', step: '1', label: 'Proyecto', icon: FolderKanban },
+    { id: 'capture', step: '2', label: 'Captura', icon: Crosshair },
+    { id: 'map_adjust', step: '3', label: 'Mapa/Ajuste', icon: MapIcon },
+    { id: 'export', step: '4', label: 'Exportar', icon: Share2 },
   ];
 
   return (
@@ -277,6 +284,7 @@ export default function App() {
             onCreateProject={handleCreateProject}
             onDeleteProject={handleDeleteProject}
             onImportProject={handleImportProject}
+            onContinueToCapture={() => setTab('capture')}
           />
         )}
 
@@ -289,28 +297,34 @@ export default function App() {
             gnss={gnss}
             liveAccuracy={livePos?.accuracy ?? null}
             onOpenSatModal={() => setSatModalOpen(true)}
+            onGoToMapAdjust={() => setTab('map_adjust')}
           />
         )}
 
-        {tab === 'map' && (
-          <MapPreview project={activeProject} livePos={livePos} onUpdateProject={handleUpdateProject} />
-        )}
-
-        {tab === 'geometry' && (
-          <GeometryPanel
+        {tab === 'map_adjust' && (
+          <MapAndGeometry
             project={activeProject}
             activeLineId={activeLineId}
             onSelectLine={setActiveLineId}
             onUpdateProject={handleUpdateProject}
+            livePos={livePos}
+            onGoToExport={() => setTab('export')}
+            onGoToCapture={() => setTab('capture')}
           />
         )}
 
-        {tab === 'export' && <ExportPanel project={activeProject} />}
+        {tab === 'export' && (
+          <ExportPanel
+            project={activeProject}
+            onJumpToProject={() => setTab('project')}
+            onJumpToCapture={() => setTab('capture')}
+          />
+        )}
       </main>
 
-      {/* Bottom Ergonomic Navigation Bar */}
+      {/* Coherent 4-Step Bottom Navigation Bar */}
       <nav className="fixed bottom-0 inset-x-0 z-[600] bg-white border-t border-[#C7A07C]/50 shadow-lg safe-bottom">
-        <div className="max-w-3xl mx-auto grid grid-cols-5">
+        <div className="max-w-3xl mx-auto grid grid-cols-4">
           {navItems.map((it) => {
             const Icon = it.icon;
             const active = tab === it.id;
@@ -323,8 +337,15 @@ export default function App() {
                   active ? 'text-[#4D7F34] font-extrabold' : 'text-[#575756] font-medium'
                 }`}
               >
-                <div className={`px-3 py-1 rounded-full ${active ? 'bg-[#4D7F34]/12' : ''}`}>
-                  <Icon className="w-5 h-5" />
+                <div className={`px-3 py-1 rounded-full flex items-center gap-1 ${active ? 'bg-[#4D7F34]/15' : ''}`}>
+                  <span
+                    className={`w-4 h-4 rounded-full text-[9px] font-extrabold flex items-center justify-center ${
+                      active ? 'bg-[#4D7F34] text-white' : 'bg-stone-200 text-[#575756]'
+                    }`}
+                  >
+                    {it.step}
+                  </span>
+                  <Icon className="w-4 h-4" />
                 </div>
                 <span className="text-[10px] leading-none">{it.label}</span>
               </button>

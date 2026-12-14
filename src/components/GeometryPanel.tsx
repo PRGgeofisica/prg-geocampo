@@ -1,19 +1,23 @@
 import React, { useState } from 'react';
-import { Sliders, ArrowLeftRight, Compass, CheckCircle2, Mountain } from 'lucide-react';
+import { Sliders, ArrowLeftRight, Compass, CheckCircle2, Mountain, AlertTriangle, ArrowRight } from 'lucide-react';
 import { CorrectionMode, ElevationMode, GeoProject, GPR_PERMITTIVITY_PRESETS, SurveyLine, TemfnMode } from '../types';
-import { recomputeLineCorrection } from '../lib/geometry';
+import { assessLineOrientationReliability, recomputeLineCorrection } from '../lib/geometry';
+import { readCompassHeading } from '../lib/gnss';
+import { NumericInput } from './NumericInput';
 
 interface Props {
   project: GeoProject;
   activeLineId: string | null;
   onSelectLine: (id: string) => void;
   onUpdateProject: (p: GeoProject) => void;
+  onGoToExport?: () => void;
+  onGoToCapture?: () => void;
 }
 
 const MODE_OPTIONS: { id: CorrectionMode; label: string; hint: string }[] = [
-  { id: 'pca_weighted', label: 'Regresión PCA ponderada', hint: 'Ajuste recto óptimo ponderando por satélites y HDOP (tendidos > 50 m).' },
-  { id: 'auto_short', label: '2 extremos (Auto corto)', hint: 'Genera todos los puntos equidistantes entre el inicio y fin (tendidos ≤ 50 m).' },
-  { id: 'anchor_azimuth', label: 'Ancla + Azimut manual', hint: 'Fija el primer punto y proyecta con el azimut medido con brújula.' },
+  { id: 'pca_weighted', label: 'Regresión PCA robusta (ponderada)', hint: 'Ajuste recto óptimo ponderando por satélites/HDOP y filtrando saltos GPS.' },
+  { id: 'anchor_azimuth', label: 'Ancla + Azimut de Brújula (Rec. gama media)', hint: 'Fija la orientación real con brújula y centra el tendido en tus puntos más precisos.' },
+  { id: 'auto_short', label: '2 extremos (Auto corto ≤ 50 m)', hint: 'Genera todos los puntos equidistantes entre el inicio y fin.' },
   { id: 'piecewise_bent', label: 'Por tramos (quiebres)', hint: 'Conserva los ángulos de desviación en los vértices marcados como quiebre.' },
   { id: 'gpr_track', label: 'Perfil continuo GPR', hint: 'Conserva trayectoria real y calibra distancia acumulada al odómetro.' },
 ];
@@ -116,15 +120,35 @@ const ElevationProfileCard: React.FC<{ line: SurveyLine }> = ({ line }) => {
   );
 };
 
-export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelectLine, onUpdateProject }) => {
+export const GeometryPanel: React.FC<Props> = ({
+  project,
+  activeLineId,
+  onSelectLine,
+  onUpdateProject,
+  onGoToExport,
+  onGoToCapture,
+}) => {
   const line = project.lines.find((l) => l.id === activeLineId) || project.lines[0] || null;
   const [calIdx, setCalIdx] = useState<number>(0);
-  const [calTargetZ, setCalTargetZ] = useState<string>('');
+  const [calTargetZ, setCalTargetZ] = useState<number | undefined>(undefined);
+  const [compassBusy, setCompassBusy] = useState(false);
+  const [compassMsg, setCompassMsg] = useState('');
 
   if (!line) {
     return (
-      <div className="p-6 text-center text-sm text-[#575756]">
-        Crea al menos un tendido en la pestaña <b>Captura</b> para revisar y ajustar su geometría.
+      <div className="p-6 pb-24 text-center space-y-3 max-w-md mx-auto">
+        <p className="text-sm text-[#575756]">
+          Aún no hay tendidos registrados para ajustar. Regresa al <b>Paso 2 (Captura)</b> para crear tu primer tendido o SEV.
+        </p>
+        {onGoToCapture && (
+          <button
+            type="button"
+            onClick={onGoToCapture}
+            className="px-4 py-2.5 rounded-xl bg-[#4D7F34] text-white font-bold text-xs shadow"
+          >
+            Ir a Paso 2: Captura en Campo
+          </button>
+        )}
       </div>
     );
   }
@@ -138,21 +162,35 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
   };
 
   const currentElevMode: ElevationMode = line.elevationMode || (line.smoothElevation ? 'linear' : 'raw');
+  const reliability = assessLineOrientationReliability(line);
+
+  const handleMeasureCompass = async () => {
+    setCompassBusy(true);
+    setCompassMsg('Apunta el borde superior del teléfono a lo largo del tendido (1→N)...');
+    try {
+      const deg = await readCompassHeading();
+      updateLine({ manualAzimuth: deg, correctionMode: 'anchor_azimuth' });
+      setCompassMsg(`✓ Azimut fijado por brújula en ${deg.toFixed(1)}° (modo Ancla + Azimut activo).`);
+    } catch (err) {
+      setCompassMsg((err as Error).message);
+    } finally {
+      setCompassBusy(false);
+    }
+  };
 
   const handleCalibrateBenchmark = () => {
-    const target = Number(calTargetZ);
-    if (!Number.isFinite(target) || line.correctedPoints.length === 0) return;
+    if (calTargetZ === undefined || !Number.isFinite(calTargetZ) || line.correctedPoints.length === 0) return;
     const safeIdx = Math.min(Math.max(0, calIdx), line.correctedPoints.length - 1);
     const currentZ = line.correctedPoints[safeIdx].elevation;
     const currentOff = line.elevationOffset || 0;
     const baseWithoutOffset = currentZ - currentOff;
-    const newOffset = Math.round((target - baseWithoutOffset) * 100) / 100;
+    const newOffset = Math.round((calTargetZ - baseWithoutOffset) * 100) / 100;
     const elemName = line.correctedPoints[safeIdx].elementId;
     updateLine({
       elevationOffset: newOffset,
-      elevationRefNote: `Calibrado a ${target.toFixed(2)} m en ${elemName}`,
+      elevationRefNote: `Calibrado a ${calTargetZ.toFixed(2)} m en ${elemName}`,
     });
-    setCalTargetZ('');
+    setCalTargetZ(undefined);
   };
 
   return (
@@ -173,6 +211,25 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
           </button>
         ))}
       </div>
+
+      {/* Orientation Reliability Alert (Protects mid-range phones from rotated lines) */}
+      {line.rawPoints.length > 0 && reliability.level === 'revisar_brujula' && (
+        <div className="bg-amber-50 border border-amber-400 rounded-2xl p-3 text-xs text-amber-950 space-y-2">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="leading-snug">{reliability.message}</div>
+          </div>
+          <button
+            type="button"
+            disabled={compassBusy}
+            onClick={handleMeasureCompass}
+            className="w-full py-2 px-3 rounded-xl bg-[#914824] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs"
+          >
+            <Compass className="w-4 h-4" />
+            {compassBusy ? 'Leyendo brújula...' : 'Fijar orientación real con Brújula del teléfono'}
+          </button>
+        </div>
+      )}
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-3 gap-2">
@@ -251,21 +308,28 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
             <>
               <div>
                 <label className="text-[11px] font-bold text-[#575756]">Apertura a (m)</label>
-                <input
-                  type="number"
-                  step="0.5"
+                <NumericInput
                   value={line.spacing}
-                  onChange={(e) => updateLine({ spacing: Math.max(0.1, Number(e.target.value) || 2) })}
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
+                  min={0.1}
+                  allowEmpty={false}
+                  onChange={(v) => {
+                    if (v !== undefined && v > 0) updateLine({ spacing: v });
+                  }}
+                  placeholder="2"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold bg-white"
                 />
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#575756]">Núm. elementos</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={line.plannedCount}
-                  onChange={(e) => updateLine({ plannedCount: Math.max(2, Number(e.target.value) || 2) })}
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
+                  min={2}
+                  allowEmpty={false}
+                  onChange={(v) => {
+                    if (v !== undefined && v >= 2) updateLine({ plannedCount: Math.round(v) });
+                  }}
+                  placeholder="16"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold bg-white"
                 />
               </div>
             </>
@@ -273,45 +337,65 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
             <>
               <div>
                 <label className="text-[11px] font-bold text-[#575756]">Odómetro GPR (m)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={line.odometerLength || ''}
-                  onChange={(e) => updateLine({ odometerLength: Number(e.target.value) || undefined })}
+                <NumericInput
+                  value={line.odometerLength}
+                  min={0}
+                  allowEmpty={true}
+                  onChange={(v) => updateLine({ odometerLength: v })}
                   placeholder="Opcional"
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold bg-white"
                 />
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#575756]">Permitividad (εr)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="1"
-                  max="81"
-                  value={line.gprPermittivity ?? 5.5}
-                  onChange={(e) =>
-                    updateLine({ gprPermittivity: Math.max(1, Number(e.target.value) || 1), gprMaterial: 'Personalizado' })
+                <NumericInput
+                  value={line.gprPermittivity}
+                  min={1}
+                  max={81}
+                  allowEmpty={true}
+                  onChange={(v) =>
+                    updateLine({ gprPermittivity: v, gprMaterial: v !== undefined ? 'Personalizado' : undefined })
                   }
-                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
+                  placeholder="5.5"
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold bg-white"
                 />
               </div>
             </>
           )}
 
-          <div>
+          <div className="col-span-2 sm:col-span-1">
             <label className="text-[11px] font-bold text-[#575756] flex items-center gap-1">
               <Compass className="w-3 h-3" /> Azimut manual (°)
             </label>
-            <input
-              type="number"
-              step="0.5"
-              value={line.manualAzimuth}
-              onChange={(e) => updateLine({ manualAzimuth: Number(e.target.value) || 0 })}
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold"
-            />
+            <div className="flex gap-1.5">
+              <NumericInput
+                value={line.manualAzimuth}
+                min={0}
+                max={360}
+                allowEmpty={true}
+                onChange={(v) => updateLine({ manualAzimuth: v ?? 0 })}
+                placeholder="0 – 360"
+                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm font-mono font-bold bg-white"
+              />
+              <button
+                type="button"
+                disabled={compassBusy}
+                onClick={handleMeasureCompass}
+                className="shrink-0 px-2.5 py-2 rounded-xl bg-[#914824] text-white text-xs font-bold flex items-center gap-1 active:scale-95"
+                title="Medir rumbo con la brújula del teléfono"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Brújula</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        {compassMsg && (
+          <div className="text-xs font-semibold text-[#914824] bg-[#f7f1ea] rounded-xl px-3 py-1.5">
+            {compassMsg}
+          </div>
+        )}
 
         {/* GPR Material Quick Selector & Wave Velocity */}
         {line.kind === 'gpr' && (
@@ -405,12 +489,13 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="text-[11px] font-bold text-[#575756] block mb-0.5">Offset vertical ΔZ (m)</label>
-            <input
-              type="number"
-              step="0.5"
-              value={line.elevationOffset ?? 0}
-              onChange={(e) => updateLine({ elevationOffset: Number(e.target.value) || 0, elevationRefNote: '' })}
-              className="w-full rounded-xl border border-stone-300 px-3 py-1.5 text-sm font-mono font-bold"
+            <NumericInput
+              value={line.elevationOffset}
+              allowEmpty={true}
+              allowNegative={true}
+              onChange={(v) => updateLine({ elevationOffset: v ?? 0, elevationRefNote: '' })}
+              placeholder="0"
+              className="w-full rounded-xl border border-stone-300 px-3 py-1.5 text-sm font-mono font-bold bg-white"
             />
           </div>
           <div className="flex items-end">
@@ -439,11 +524,11 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
                   </option>
                 ))}
               </select>
-              <input
-                type="number"
-                step="0.1"
+              <NumericInput
                 value={calTargetZ}
-                onChange={(e) => setCalTargetZ(e.target.value)}
+                allowEmpty={true}
+                allowNegative={true}
+                onChange={setCalTargetZ}
                 placeholder="Cota real (m)"
                 className="rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-xs font-mono"
               />
@@ -508,6 +593,18 @@ export const GeometryPanel: React.FC<Props> = ({ project, activeLineId, onSelect
           </div>
         )}
       </div>
+
+      {/* Guided Step 3 -> Step 4 CTA */}
+      {onGoToExport && (
+        <button
+          type="button"
+          onClick={onGoToExport}
+          className="w-full py-3.5 rounded-2xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
+        >
+          <span>Continuar a Paso 4: Exportar y Compartir</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      )}
     </div>
   );
 };

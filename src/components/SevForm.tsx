@@ -12,7 +12,8 @@ import {
   SURFACE_OPTIONS,
 } from '../types';
 import { evaluateQuality, latLonToUtm } from '../lib/geodesy';
-import { captureAveragedFix, captureSingleFix, takeFieldPhoto } from '../lib/gnss';
+import { captureAveragedFix, captureSingleFix, readCompassHeading, takeFieldPhoto } from '../lib/gnss';
+import { NumericInput } from './NumericInput';
 
 interface Props {
   project: GeoProject;
@@ -335,34 +336,50 @@ export const SevForm: React.FC<Props> = ({ project, existing, gnss, onSave, onCl
 
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="text-[11px] font-semibold text-[#575756] flex items-center gap-1">
-                  <Compass className="w-3 h-3" /> Azimut Alas (°)
+                <label className="text-[11px] font-semibold text-[#575756] flex items-center justify-between">
+                  <span className="flex items-center gap-0.5"><Compass className="w-3 h-3" /> Az. Alas (°)</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      readCompassHeading()
+                        .then((deg) => setWingsAzimuth(deg))
+                        .catch((e) => setCaptureMsg((e as Error).message))
+                    }
+                    className="text-[10px] font-bold text-[#914824] underline"
+                  >
+                    Brújula
+                  </button>
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   value={wingsAzimuth}
-                  onChange={(e) => setWingsAzimuth(Number(e.target.value))}
-                  className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-xs font-mono"
+                  min={0}
+                  max={360}
+                  allowEmpty={true}
+                  onChange={(v) => setWingsAzimuth(v ?? 0)}
+                  placeholder="90"
+                  className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-xs font-mono bg-white"
                 />
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-[#575756]">AB/2 Mín (m)</label>
-                <input
-                  type="number"
-                  step="0.5"
+                <NumericInput
                   value={ab2Min}
-                  onChange={(e) => setAb2Min(Number(e.target.value))}
-                  className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-xs font-mono"
+                  min={0}
+                  allowEmpty={true}
+                  onChange={(v) => setAb2Min(v ?? 0)}
+                  placeholder="1.5"
+                  className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-xs font-mono bg-white"
                 />
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-[#575756]">AB/2 Máx (m)</label>
-                <input
-                  type="number"
-                  step="1"
+                <NumericInput
                   value={ab2Max}
-                  onChange={(e) => setAb2Max(Number(e.target.value))}
-                  className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-xs font-mono"
+                  min={0}
+                  allowEmpty={true}
+                  onChange={(v) => setAb2Max(v ?? 0)}
+                  placeholder="200"
+                  className="w-full rounded-lg border border-stone-300 px-2 py-1.5 text-xs font-mono bg-white"
                 />
               </div>
             </div>

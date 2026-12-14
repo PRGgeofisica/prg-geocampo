@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { FolderPlus, FolderOpen, GitMerge, Trash2, Check, Upload, Layers, Calendar, Bluetooth } from 'lucide-react';
+import { FolderPlus, FolderOpen, GitMerge, Trash2, Check, Upload, Layers, Calendar, Bluetooth, ArrowRight } from 'lucide-react';
 import { APP_VERSION, AREAS_PRG, EQUIPMENT_LIST, GeoProject } from '../types';
 import { buildProjectKey } from '../lib/geodesy';
 import { exportProjectPackage, importProjectPackage, mergeProjects } from '../lib/storage';
@@ -13,6 +13,7 @@ interface Props {
   onCreateProject: () => void;
   onDeleteProject: (id: string) => void;
   onImportProject: (p: GeoProject) => void;
+  onContinueToCapture: () => void;
 }
 
 export const ProjectSetup: React.FC<Props> = ({
@@ -23,6 +24,7 @@ export const ProjectSetup: React.FC<Props> = ({
   onCreateProject,
   onDeleteProject,
   onImportProject,
+  onContinueToCapture,
 }) => {
   const openInputRef = useRef<HTMLInputElement>(null);
   const mergeInputRef = useRef<HTMLInputElement>(null);
@@ -196,6 +198,15 @@ export const ProjectSetup: React.FC<Props> = ({
             />
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={onContinueToCapture}
+          className="w-full py-3.5 rounded-xl bg-[#4D7F34] text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-2 active:scale-[0.98]"
+        >
+          <span>Continuar a Paso 2: Captura en Campo</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Project Package (.prgproj) Continuity & Multi-Phone Merge */}
